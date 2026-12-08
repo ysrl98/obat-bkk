@@ -1,0 +1,5 @@
+config/config.local.php
+uploads/ktp/*
+!uploads/ktp/.htaccess
+!uploads/ktp/index.php
+*.log
