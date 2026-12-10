@@ -5,7 +5,11 @@ require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/config/helpers.php';
 require_once __DIR__ . '/includes/auth.php';
 
-require_login();
+$referer = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+$fallbackLogin = (strpos($referer, 'user_') !== false)
+    ? 'user_login.php'
+    : (strpos($referer, 'pengeluaran_') !== false ? 'login.php' : 'index.php');
+require_login($fallbackLogin);
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 if (!$id || $id <= 0) {

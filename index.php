@@ -89,11 +89,22 @@ if (!is_logged_in()) {
     exit;
 }
 
+if (!validate_active_session()) {
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+        session_regenerate_id(true);
+    }
+    set_flash('error', 'Sesi Anda telah berakhir karena akun tidak lagi aktif.');
+    header('Location: login.php');
+    exit;
+}
+
 if (user_role() === 'user') {
     header('Location: user_dashboard.php');
     exit;
 }
 
+require_role(['admin', 'petugas']);
 require_once __DIR__ . '/includes/header.php';
 
 $pdo = get_db();

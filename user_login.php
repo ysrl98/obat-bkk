@@ -46,7 +46,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             record_login_failure('user_login', 600);
             $notRegisteredNik = $nikVal;
             $error = 'NIK tersebut belum terdaftar di Portal Pemohon.';
-        } elseif (!empty($userRow['tanggal_lahir']) && (string) $userRow['tanggal_lahir'] !== $tglLahirVal) {
+        } elseif (empty($userRow['tanggal_lahir'])) {
+            record_login_failure('user_login', 600);
+            $error = 'Data tanggal lahir akun belum lengkap. Silakan hubungi petugas BKK untuk melengkapi data akun Anda.';
+        } elseif ((string) $userRow['tanggal_lahir'] !== $tglLahirVal) {
             record_login_failure('user_login', 600);
             $error = 'NIK atau Tanggal Lahir tidak sesuai. Periksa kembali sesuai KTP Anda.';
         } else {
@@ -116,8 +119,9 @@ $flash = get_flash();
               name="nik"
               class="form-control"
               inputmode="numeric"
-              maxlength="16"
+              maxlength="25"
               pattern="[0-9]{16}"
+              data-nik-input
               placeholder="Masukkan 16 digit NIK KTP Anda"
               value="<?= e($nikVal) ?>"
               required
@@ -132,6 +136,7 @@ $flash = get_flash();
               id="tanggal_lahir"
               name="tanggal_lahir"
               class="form-control"
+              max="<?= e(date('Y-m-d')) ?>"
               value="<?= e($tglLahirVal) ?>"
               required
             >

@@ -38,162 +38,196 @@ $obatRows = [
 $errors = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $token = $_POST['csrf_token'] ?? null;
+    if (is_post_size_exceeded()) {
+        $errors[] = 'Ukuran file yang diunggah melebihi batas maksimum server. Silakan pilih file maksimal 5 MB.';
+    } else {
+        $token = $_POST['csrf_token'] ?? null;
 
-    $form['tanggal_pengeluaran'] = trim((string) ($_POST['tanggal_pengeluaran'] ?? ''));
-    $form['nama_peminta'] = trim((string) ($_POST['nama_peminta'] ?? ''));
-    $form['kategori_pemohon'] = trim((string) ($_POST['kategori_pemohon'] ?? ''));
-    $form['lokasi_pelayanan'] = trim((string) ($_POST['lokasi_pelayanan'] ?? ''));
-    $form['keluhan'] = trim((string) ($_POST['keluhan'] ?? ''));
-    $form['nama_pemberi'] = trim((string) ($_POST['nama_pemberi'] ?? ''));
-    $form['jenis_identitas'] = trim((string) ($_POST['jenis_identitas'] ?? ''));
-    $form['jenis_identitas_custom'] = trim((string) ($_POST['jenis_identitas_custom'] ?? ''));
-    $form['nomor_identitas'] = trim((string) ($_POST['nomor_identitas'] ?? ''));
+        $form['tanggal_pengeluaran'] = trim((string) ($_POST['tanggal_pengeluaran'] ?? ''));
+        $form['nama_peminta'] = trim((string) ($_POST['nama_peminta'] ?? ''));
+        $form['kategori_pemohon'] = trim((string) ($_POST['kategori_pemohon'] ?? ''));
+        $form['lokasi_pelayanan'] = trim((string) ($_POST['lokasi_pelayanan'] ?? ''));
+        $form['keluhan'] = trim((string) ($_POST['keluhan'] ?? ''));
+        $form['nama_pemberi'] = trim((string) ($_POST['nama_pemberi'] ?? ''));
+        $form['jenis_identitas'] = trim((string) ($_POST['jenis_identitas'] ?? ''));
+        $form['jenis_identitas_custom'] = trim((string) ($_POST['jenis_identitas_custom'] ?? ''));
+        $form['nomor_identitas'] = trim((string) ($_POST['nomor_identitas'] ?? ''));
 
-    if (!verify_csrf($token)) {
-        $errors[] = 'Token keamanan tidak valid. Silakan muat ulang halaman dan coba lagi.';
-    }
-
-    $dtValid = DateTimeImmutable::createFromFormat('Y-m-d', $form['tanggal_pengeluaran']);
-    if (!$dtValid || $dtValid->format('Y-m-d') !== $form['tanggal_pengeluaran']) {
-        $errors[] = 'Hari, Tanggal, Tahun wajib diisi dengan format tanggal yang valid.';
-    }
-
-    if ($form['nama_peminta'] === '') {
-        $errors[] = 'Nama Peminta Obat wajib diisi.';
-    }
-
-    if (!in_array($form['kategori_pemohon'], $kategoriList, true)) {
-        $errors[] = 'Kategori Pemohon tidak valid.';
-    }
-
-    if (!in_array($form['lokasi_pelayanan'], $lokasiList, true)) {
-        $errors[] = 'Lokasi Pelayanan / Wilker tidak valid.';
-    }
-
-    if ($form['keluhan'] === '') {
-        $errors[] = 'Keluhan wajib diisi.';
-    }
-
-    if ($form['nama_pemberi'] === '') {
-        $errors[] = 'Nama Pemberi Obat wajib diisi.';
-    }
-
-    $jenisIdentitasFinal = $form['jenis_identitas'] === '__LAINNYA__'
-        ? $form['jenis_identitas_custom']
-        : $form['jenis_identitas'];
-    if ($jenisIdentitasFinal === '') {
-        $errors[] = 'Jenis Identitas Pasien wajib dipilih atau diisi.';
-    }
-
-    // Validasi baris multi-obat
-    $namaObatArr = $_POST['nama_obat'] ?? [];
-    $jumlahArr = $_POST['jumlah_obat'] ?? [];
-    $satuanArr = $_POST['satuan_obat'] ?? [];
-    $satuanCustomArr = $_POST['satuan_custom'] ?? [];
-
-    $obatRows = [];
-    $validatedObat = [];
-    $rowCount = max(count($namaObatArr), count($jumlahArr), count($satuanArr));
-
-    for ($i = 0; $i < $rowCount; $i++) {
-        $nm = trim((string) ($namaObatArr[$i] ?? ''));
-        $jmlRaw = trim((string) ($jumlahArr[$i] ?? ''));
-        $sat = trim((string) ($satuanArr[$i] ?? 'Tablet'));
-        $satCustom = trim((string) ($satuanCustomArr[$i] ?? ''));
-
-        $obatRows[] = [
-            'nama_obat' => $nm,
-            'jumlah_obat' => $jmlRaw,
-            'satuan_obat' => $sat,
-            'satuan_custom' => $satCustom,
-        ];
-
-        if ($nm === '') {
-            $errors[] = 'Obat #' . ($i + 1) . ': Nama Obat wajib diisi.';
+        if (!verify_csrf($token)) {
+            $errors[] = 'Token keamanan tidak valid. Silakan muat ulang halaman dan coba lagi.';
         }
 
-        $jmlInt = filter_var($jmlRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($jmlInt === false) {
-            $errors[] = 'Obat #' . ($i + 1) . ': Jumlah Obat harus berupa bilangan bulat lebih dari 0.';
+        $dtValid = DateTimeImmutable::createFromFormat('Y-m-d', $form['tanggal_pengeluaran']);
+        if (!$dtValid || $dtValid->format('Y-m-d') !== $form['tanggal_pengeluaran']) {
+            $errors[] = 'Hari, Tanggal, Tahun wajib diisi dengan format tanggal yang valid.';
         }
 
-        $satFinal = $sat === '__LAINNYA__' ? $satCustom : $sat;
-        if ($satFinal === '') {
-            $errors[] = 'Obat #' . ($i + 1) . ': Satuan Obat wajib dipilih atau diisi.';
+        if ($form['nama_peminta'] === '') {
+            $errors[] = 'Nama Peminta Obat wajib diisi.';
+        } elseif (str_len_utf8($form['nama_peminta']) > 150) {
+            $errors[] = 'Nama Peminta Obat maksimal 150 karakter.';
         }
 
-        if ($nm !== '' && $jmlInt !== false && $satFinal !== '') {
-            $validatedObat[] = [
+        if (!in_array($form['kategori_pemohon'], $kategoriList, true)) {
+            $errors[] = 'Kategori Pemohon tidak valid.';
+        }
+
+        if (!in_array($form['lokasi_pelayanan'], $lokasiList, true)) {
+            $errors[] = 'Lokasi Pelayanan / Wilker tidak valid.';
+        }
+
+        if ($form['keluhan'] === '') {
+            $errors[] = 'Keluhan wajib diisi.';
+        } elseif (str_len_utf8($form['keluhan']) > 2000) {
+            $errors[] = 'Keluhan maksimal 2.000 karakter.';
+        }
+
+        if ($form['nama_pemberi'] === '') {
+            $errors[] = 'Nama Pemberi Obat wajib diisi.';
+        } elseif (str_len_utf8($form['nama_pemberi']) > 150) {
+            $errors[] = 'Nama Pemberi Obat maksimal 150 karakter.';
+        }
+
+        $jenisIdentitasFinal = $form['jenis_identitas'] === '__LAINNYA__'
+            ? $form['jenis_identitas_custom']
+            : $form['jenis_identitas'];
+        if ($jenisIdentitasFinal === '') {
+            $errors[] = 'Jenis Identitas Pasien wajib dipilih atau diisi.';
+        } elseif (str_len_utf8($jenisIdentitasFinal) > 50) {
+            $errors[] = 'Jenis Identitas maksimal 50 karakter.';
+        }
+
+        if ($form['nomor_identitas'] !== '' && str_len_utf8($form['nomor_identitas']) > 100) {
+            $errors[] = 'Nomor Identitas maksimal 100 karakter.';
+        }
+
+        // Validasi baris multi-obat
+        $namaObatArr = $_POST['nama_obat'] ?? [];
+        $jumlahArr = $_POST['jumlah_obat'] ?? [];
+        $satuanArr = $_POST['satuan_obat'] ?? [];
+        $satuanCustomArr = $_POST['satuan_custom'] ?? [];
+
+        $obatRows = [];
+        $validatedObat = [];
+        $rowCount = max(count($namaObatArr), count($jumlahArr), count($satuanArr));
+
+        for ($i = 0; $i < $rowCount; $i++) {
+            $nm = trim((string) ($namaObatArr[$i] ?? ''));
+            $jmlRaw = trim((string) ($jumlahArr[$i] ?? ''));
+            $sat = trim((string) ($satuanArr[$i] ?? 'Tablet'));
+            $satCustom = trim((string) ($satuanCustomArr[$i] ?? ''));
+
+            $obatRows[] = [
                 'nama_obat' => $nm,
-                'jumlah_obat' => (int) $jmlInt,
-                'satuan_obat' => $satFinal,
+                'jumlah_obat' => $jmlRaw,
+                'satuan_obat' => $sat,
+                'satuan_custom' => $satCustom,
             ];
+
+            if ($nm === '') {
+                $errors[] = 'Obat #' . ($i + 1) . ': Nama Obat wajib diisi.';
+            } elseif (str_len_utf8($nm) > 150) {
+                $errors[] = 'Obat #' . ($i + 1) . ': Nama Obat maksimal 150 karakter.';
+            }
+
+            $jmlInt = filter_var($jmlRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]);
+            if ($jmlInt === false) {
+                $errors[] = 'Obat #' . ($i + 1) . ': Jumlah Obat harus berupa bilangan bulat antara 1 sampai 100.000.';
+            }
+
+            $satFinal = $sat === '__LAINNYA__' ? $satCustom : $sat;
+            if ($satFinal === '') {
+                $errors[] = 'Obat #' . ($i + 1) . ': Satuan Obat wajib dipilih atau diisi.';
+            } elseif (str_len_utf8($satFinal) > 50) {
+                $errors[] = 'Obat #' . ($i + 1) . ': Satuan Obat maksimal 50 karakter.';
+            }
+
+            if ($nm !== '' && str_len_utf8($nm) <= 150 && $jmlInt !== false && $satFinal !== '' && str_len_utf8($satFinal) <= 50) {
+                $validatedObat[] = [
+                    'nama_obat' => $nm,
+                    'jumlah_obat' => (int) $jmlInt,
+                    'satuan_obat' => $satFinal,
+                ];
+            }
         }
-    }
 
-    if (empty($obatRows)) {
-        $obatRows[] = ['nama_obat' => '', 'jumlah_obat' => '', 'satuan_obat' => 'Tablet', 'satuan_custom' => ''];
-        $errors[] = 'Minimal 1 data obat wajib diisi.';
-    }
-
-    $ktpResult = ['ok' => true, 'error' => null, 'filename' => null, 'original_name' => null, 'mime' => null];
-    if (empty($errors) && isset($_FILES['ktp_file'])) {
-        $ktpResult = handle_ktp_upload($_FILES['ktp_file']);
-        if (!$ktpResult['ok']) {
-            $errors[] = (string) $ktpResult['error'];
+        if (empty($obatRows)) {
+            $obatRows[] = ['nama_obat' => '', 'jumlah_obat' => '', 'satuan_obat' => 'Tablet', 'satuan_custom' => ''];
+            $errors[] = 'Minimal 1 data obat wajib diisi.';
         }
-    }
 
-    if (empty($errors)) {
-        try {
-            $pdo->beginTransaction();
-            $kodeKunjungan = generate_kode('BKK');
-
-            $stmt = $pdo->prepare(
-                'INSERT INTO pengeluaran_obat
-                  (kode_kunjungan, tanggal_pengeluaran, nama_peminta, kategori_pemohon, lokasi_pelayanan, keluhan, nama_obat, jumlah_obat, satuan_obat, nama_pemberi, jenis_identitas, nomor_identitas, ktp_file, ktp_original_name, ktp_mime, created_by)
-                 VALUES
-                  (:kode, :tanggal, :peminta, :kategori, :lokasi, :keluhan, :obat, :jumlah, :satuan, :pemberi, :jenis_id, :nomor_id, :ktp_file, :ktp_ori, :ktp_mime, :created_by)'
-            );
-
-            foreach ($validatedObat as $ob) {
-                $stmt->execute([
-                    ':kode' => $kodeKunjungan,
-                    ':tanggal' => $form['tanggal_pengeluaran'],
-                    ':peminta' => $form['nama_peminta'],
-                    ':kategori' => $form['kategori_pemohon'],
-                    ':lokasi' => $form['lokasi_pelayanan'],
-                    ':keluhan' => $form['keluhan'],
-                    ':obat' => $ob['nama_obat'],
-                    ':jumlah' => $ob['jumlah_obat'],
-                    ':satuan' => $ob['satuan_obat'],
-                    ':pemberi' => $form['nama_pemberi'],
-                    ':jenis_id' => $jenisIdentitasFinal,
-                    ':nomor_id' => $form['nomor_identitas'] !== '' ? $form['nomor_identitas'] : null,
-                    ':ktp_file' => $ktpResult['filename'],
-                    ':ktp_ori' => $ktpResult['original_name'],
-                    ':ktp_mime' => $ktpResult['mime'],
-                    ':created_by' => $user['id'] ?? null,
-                ]);
+        $ktpResult = ['ok' => true, 'error' => null, 'filename' => null, 'original_name' => null, 'mime' => null];
+        if (empty($errors) && isset($_FILES['ktp_file'])) {
+            $ktpResult = handle_ktp_upload($_FILES['ktp_file']);
+            if (!$ktpResult['ok']) {
+                $errors[] = (string) $ktpResult['error'];
             }
+        }
 
-            $pdo->commit();
-            $jmlJenis = count($validatedObat);
-            set_flash(
-                'success',
-                'Berhasil menyimpan ' . $jmlJenis . ' item pengeluaran obat untuk "' . $form['nama_peminta'] . '" (' . $kodeKunjungan . ').'
-            );
-            header('Location: pengeluaran_riwayat.php');
-            exit;
-        } catch (Throwable $t) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        if (empty($errors)) {
+            // Normalisasi NIK 16 digit jika jenis identitas KTP agar auto-link & backfill akurat
+            $nomorIdToSave = $form['nomor_identitas'];
+            if (strcasecmp($jenisIdentitasFinal, 'KTP') === 0 && $nomorIdToSave !== '') {
+                $digitsOnly = preg_replace('/\D/', '', $nomorIdToSave) ?? '';
+                if (preg_match('/^\d{16}$/', $digitsOnly)) {
+                    $nomorIdToSave = $digitsOnly;
+                }
             }
-            if (!empty($ktpResult['filename'])) {
-                delete_ktp_file($ktpResult['filename']);
+            $linkedUserId = find_user_id_by_nik($pdo, $jenisIdentitasFinal, $nomorIdToSave);
+
+            try {
+                $pdo->beginTransaction();
+                $kodeKunjungan = generate_kode('BKK');
+
+                $stmt = $pdo->prepare(
+                    'INSERT INTO pengeluaran_obat
+                      (kode_kunjungan, tanggal_pengeluaran, nama_peminta, kategori_pemohon, lokasi_pelayanan, keluhan, nama_obat, jumlah_obat, satuan_obat, nama_pemberi, jenis_identitas, nomor_identitas, ktp_file, ktp_original_name, ktp_mime, created_by, user_id)
+                     VALUES
+                      (:kode, :tanggal, :peminta, :kategori, :lokasi, :keluhan, :obat, :jumlah, :satuan, :pemberi, :jenis_id, :nomor_id, :ktp_file, :ktp_ori, :ktp_mime, :created_by, :user_id)'
+                );
+
+                foreach ($validatedObat as $ob) {
+                    $stmt->execute([
+                        ':kode' => $kodeKunjungan,
+                        ':tanggal' => $form['tanggal_pengeluaran'],
+                        ':peminta' => $form['nama_peminta'],
+                        ':kategori' => $form['kategori_pemohon'],
+                        ':lokasi' => $form['lokasi_pelayanan'],
+                        ':keluhan' => $form['keluhan'],
+                        ':obat' => $ob['nama_obat'],
+                        ':jumlah' => $ob['jumlah_obat'],
+                        ':satuan' => $ob['satuan_obat'],
+                        ':pemberi' => $form['nama_pemberi'],
+                        ':jenis_id' => $jenisIdentitasFinal,
+                        ':nomor_id' => $nomorIdToSave !== '' ? $nomorIdToSave : null,
+                        ':ktp_file' => $ktpResult['filename'],
+                        ':ktp_ori' => $ktpResult['original_name'],
+                        ':ktp_mime' => $ktpResult['mime'],
+                        ':created_by' => $user['id'] ?? null,
+                        ':user_id' => $linkedUserId,
+                    ]);
+                }
+
+                $pdo->commit();
+                $jmlJenis = count($validatedObat);
+                $linkNote = $linkedUserId !== null
+                    ? ' Transaksi otomatis ditautkan ke akun pemohon terdaftar.'
+                    : ' (Pasien walk-in / non-terdaftar).';
+                set_flash(
+                    'success',
+                    'Berhasil menyimpan ' . $jmlJenis . ' item pengeluaran obat untuk "' . $form['nama_peminta'] . '" (' . $kodeKunjungan . ').' . $linkNote
+                );
+                header('Location: pengeluaran_riwayat.php');
+                exit;
+            } catch (Throwable $t) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                if (!empty($ktpResult['filename'])) {
+                    delete_ktp_file($ktpResult['filename']);
+                }
+                $errors[] = format_server_error('Gagal menyimpan transaksi ke database. Silakan coba lagi.', $t, 'BKK Pengeluaran Tambah');
             }
-            $errors[] = 'Gagal menyimpan transaksi ke database: ' . $t->getMessage();
         }
     }
 }
@@ -223,6 +257,32 @@ require_once __DIR__ . '/includes/header.php';
         </div>
       </div>
     <?php endif; ?>
+
+    <div class="alert alert-info" style="margin-bottom: 18px;">
+      <div>
+        <strong>SOP Input Langsung (Walk-in):</strong> Pasien yang <strong>belum terdaftar</strong> di aplikasi tetap 100% aman dicatat langsung di sini. Jika NIK KTP 16 digit yang dimasukkan cocok dengan akun terdaftar, sistem otomatis menautkan transaksi ke <em>Riwayat Saya</em> pemohon.
+      </div>
+    </div>
+
+    <div style="background: #F8FAFC; border: 1px solid #DCE4EE; border-radius: 10px; padding: 14px 16px; margin-bottom: 18px;">
+      <label for="lookup_nik_input" class="form-label" style="margin-bottom: 6px;">
+        Cari NIK Terdaftar (Opsional — Auto-Fill Data Pemohon)
+      </label>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+        <input
+          type="text"
+          id="lookup_nik_input"
+          class="form-control"
+          style="max-width: 280px;"
+          inputmode="numeric"
+          maxlength="25"
+          data-nik-input
+          placeholder="Ketik / tempel 16 digit NIK KTP..."
+        >
+        <button type="button" id="lookupNikBtn" class="btn btn-navy btn-sm">Cari NIK Terdaftar</button>
+      </div>
+      <div id="lookupNikResult" class="hidden" style="margin-top: 8px; font-size: 0.85rem;"></div>
+    </div>
 
     <form action="pengeluaran_tambah.php" method="post" enctype="multipart/form-data">
       <?= csrf_field() ?>
@@ -345,6 +405,7 @@ require_once __DIR__ . '/includes/header.php';
                       name="jumlah_obat[]"
                       class="form-control"
                       min="1"
+                      max="100000"
                       step="1"
                       placeholder="Contoh: 10"
                       value="<?= e((string) ($ob['jumlah_obat'] ?? '')) ?>"

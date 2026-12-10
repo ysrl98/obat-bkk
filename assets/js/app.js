@@ -189,15 +189,18 @@
     jenisIdentitasSelect.addEventListener('change', toggleJenisIdentitasCustom);
   }
 
-  // 6. Autocomplete Nama Obat dari Riwayat Input (api_obat.php)
-  var namaObatInput = document.getElementById('nama_obat');
+  // 6. Autocomplete Nama Obat dari Riwayat Input (api_obat.php) — mendukung single & multi-obat
   var daftarObatDatalist = document.getElementById('daftar-obat');
   var obatDebounceTimer = null;
 
-  if (namaObatInput && daftarObatDatalist) {
-    namaObatInput.addEventListener('input', function () {
+  if (daftarObatDatalist) {
+    document.addEventListener('input', function (e) {
+      var target = e.target;
+      if (!target || typeof target.matches !== 'function' || (!target.matches('#nama_obat') && !target.matches('.obat-name-input'))) {
+        return;
+      }
       clearTimeout(obatDebounceTimer);
-      var q = namaObatInput.value.trim();
+      var q = target.value.trim();
       obatDebounceTimer = setTimeout(function () {
         fetch('api_obat.php?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
           .then(function (res) {
@@ -219,7 +222,7 @@
     });
   }
 
-  // 7. KTP Upload Live Preview (Sebelum Disimpan)
+  // 7. KTP Upload Live Preview & Kompresi Aman (Anti Race Condition & Konversi WebP/Kamera)
   var ktpInput = document.getElementById('ktp_file');
   var ktpDropzone = document.getElementById('ktpDropzone');
   var ktpPreviewBox = document.getElementById('ktpPreviewBox');
@@ -230,8 +233,37 @@
   var ktpErrorMsg = document.getElementById('ktpErrorMsg');
   var ktpClearBtn = document.getElementById('ktpClearBtn');
   var currentPdfObjectUrl = null;
+  var isCompressingKtp = false;
+  var ktpSelectionSeq = 0;
+  var ktpForm = ktpInput ? ktpInput.closest('form') : null;
+
+  function setKtpCompressingState(compressing) {
+    isCompressingKtp = compressing;
+    if (!ktpForm) return;
+    ktpForm.querySelectorAll('button[type="submit"]').forEach(function (btn) {
+      btn.disabled = compressing;
+    });
+  }
+
+  if (ktpForm) {
+    ktpForm.addEventListener('submit', function (e) {
+      if (isCompressingKtp) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  function assignFileToKtpInput(file) {
+    if (ktpInput && typeof DataTransfer !== 'undefined') {
+      var dt = new DataTransfer();
+      dt.items.add(file);
+      ktpInput.files = dt.files;
+    }
+  }
 
   function resetKtpPreview() {
+    ktpSelectionSeq++;
+    setKtpCompressingState(false);
     if (currentPdfObjectUrl) {
       URL.revokeObjectURL(currentPdfObjectUrl);
       currentPdfObjectUrl = null;
@@ -260,7 +292,7 @@
     }
   }
 
-  function handleKtpSelection(file) {
+  function handleKtpSelection(file, fromExternalSource) {
     if (!file) {
       resetKtpPreview();
       return;
@@ -269,7 +301,8 @@
     var allowedExts = ['jpg', 'jpeg', 'png', 'pdf'];
     var parts = file.name.split('.');
     var ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
-    var isImage = (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || (file.type && file.type.indexOf('image/') === 0));
+    var isNativeImageExt = (ext === 'jpg' || ext === 'jpeg' || ext === 'png');
+    var isImage = (isNativeImageExt || (file.type && file.type.indexOf('image/') === 0));
 
     if (!isImage && allowedExts.indexOf(ext) === -1) {
       showKtpError('Format file tidak didukung. Gunakan .jpg, .jpeg, .png, atau .pdf.');
@@ -289,6 +322,9 @@
     }
 
     if (ext === 'pdf' || file.type === 'application/pdf') {
+      if (fromExternalSource) {
+        assignFileToKtpInput(file);
+      }
       if (ktpPreviewName) ktpPreviewName.textContent = file.name;
       if (ktpPreviewSize) ktpPreviewSize.textContent = formatBytes(file.size) + ' (PDF)';
       if (ktpPreviewBox) ktpPreviewBox.classList.remove('hidden');
@@ -301,12 +337,32 @@
       return;
     }
 
-    // Kompresi otomatis gambar kamera/galeri > 500 KB agar cepat di HP dan selalu lolos batas 5 MB
+    // Kompresi otomatis jika ukuran > 500 KB ATAU format gambar bukan jpg/jpeg/png (misal webp/heic)
     var originalSize = file.size;
+    var needsConvertOrCompress = (originalSize > 500 * 1024) || !isNativeImageExt;
+
+    if (needsConvertOrCompress) {
+      setKtpCompressingState(true);
+      if (ktpPreviewName) ktpPreviewName.textContent = file.name;
+      if (ktpPreviewSize) ktpPreviewSize.textContent = 'Memproses & mengompresi foto... Mohon tunggu.';
+      if (ktpPreviewBox) ktpPreviewBox.classList.remove('hidden');
+      if (ktpPreviewImg) ktpPreviewImg.classList.add('hidden');
+      if (ktpPreviewPdf) ktpPreviewPdf.classList.add('hidden');
+    }
+
+    var mySeq = ++ktpSelectionSeq;
     var reader = new FileReader();
+    reader.onerror = function () {
+      if (mySeq !== ktpSelectionSeq) return;
+      showKtpError('Gagal membaca file gambar. Silakan pilih file lain.');
+    };
     reader.onload = function (ev) {
+      if (mySeq !== ktpSelectionSeq) return;
       var dataUrl = ev.target.result;
-      if (originalSize <= 500 * 1024) {
+      if (!needsConvertOrCompress) {
+        if (fromExternalSource) {
+          assignFileToKtpInput(file);
+        }
         if (ktpPreviewName) ktpPreviewName.textContent = file.name;
         if (ktpPreviewSize) ktpPreviewSize.textContent = formatBytes(originalSize);
         if (ktpPreviewBox) ktpPreviewBox.classList.remove('hidden');
@@ -320,6 +376,7 @@
 
       var img = new Image();
       img.onload = function () {
+        if (mySeq !== ktpSelectionSeq) return;
         var maxDim = 1600;
         var w = img.width;
         var h = img.height;
@@ -341,6 +398,7 @@
         ctx.drawImage(img, 0, 0, w, h);
 
         canvas.toBlob(function (blob) {
+          if (mySeq !== ktpSelectionSeq) return;
           if (!blob) {
             showKtpError('Gagal memproses foto. Silakan pilih foto lain.');
             return;
@@ -351,15 +409,13 @@
           }
           var baseName = file.name.replace(/\.[^.]+$/, '') || 'ktp_foto';
           var compressedFile = new File([blob], baseName + '.jpg', { type: 'image/jpeg' });
-          if (ktpInput && typeof DataTransfer !== 'undefined') {
-            var dt = new DataTransfer();
-            dt.items.add(compressedFile);
-            ktpInput.files = dt.files;
-          }
+          assignFileToKtpInput(compressedFile);
+          setKtpCompressingState(false);
+
           if (ktpPreviewName) ktpPreviewName.textContent = compressedFile.name;
           if (ktpPreviewSize) {
             ktpPreviewSize.textContent =
-              'Dikompresi otomatis: ' + formatBytes(originalSize) + ' → ' + formatBytes(compressedFile.size);
+              'Siap diunggah (JPG): ' + formatBytes(originalSize) + ' → ' + formatBytes(compressedFile.size);
           }
           if (ktpPreviewBox) ktpPreviewBox.classList.remove('hidden');
           if (ktpPreviewPdf) ktpPreviewPdf.classList.add('hidden');
@@ -370,7 +426,8 @@
         }, 'image/jpeg', 0.82);
       };
       img.onerror = function () {
-        showKtpError('File gambar tidak dapat dibaca.');
+        if (mySeq !== ktpSelectionSeq) return;
+        showKtpError('File gambar tidak dapat dibaca atau format tidak didukung oleh browser.');
       };
       img.src = dataUrl;
     };
@@ -386,12 +443,7 @@
     ktpCameraInput.addEventListener('change', function () {
       var file = ktpCameraInput.files && ktpCameraInput.files[0] ? ktpCameraInput.files[0] : null;
       if (file) {
-        if (ktpInput && typeof DataTransfer !== 'undefined') {
-          var dt = new DataTransfer();
-          dt.items.add(file);
-          ktpInput.files = dt.files;
-        }
-        handleKtpSelection(file);
+        handleKtpSelection(file, true);
       }
       ktpCameraInput.value = '';
     });
@@ -400,7 +452,7 @@
   if (ktpInput) {
     ktpInput.addEventListener('change', function () {
       var file = ktpInput.files && ktpInput.files[0] ? ktpInput.files[0] : null;
-      handleKtpSelection(file);
+      handleKtpSelection(file, false);
     });
   }
 
@@ -426,10 +478,7 @@
       e.preventDefault();
       ktpDropzone.classList.remove('dragover');
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-        var dt = new DataTransfer();
-        dt.items.add(e.dataTransfer.files[0]);
-        ktpInput.files = dt.files;
-        handleKtpSelection(e.dataTransfer.files[0]);
+        handleKtpSelection(e.dataTransfer.files[0], true);
       }
     });
   }
@@ -539,6 +588,7 @@
       var nomor = detailBtn.getAttribute('data-nomor') || '';
       var hasKtp = detailBtn.getAttribute('data-has-ktp') === '1';
 
+      setTxt('detailKode', detailBtn.getAttribute('data-kode'));
       setTxt('detailTanggal', detailBtn.getAttribute('data-tanggal'));
       setTxt('detailPeminta', nama);
       setTxt('detailKategori', detailBtn.getAttribute('data-kategori'));
@@ -702,5 +752,96 @@
           .catch(function () {});
       }, 20000);
     }
+  }
+
+  // 12. Normalisasi Input NIK (izinkan paste berspasi/strip, bersihkan jadi maks 16 digit)
+  document.querySelectorAll('[data-nik-input]').forEach(function (inp) {
+    inp.addEventListener('input', function () {
+      var cleaned = inp.value.replace(/\D/g, '').slice(0, 16);
+      if (inp.value !== cleaned) {
+        inp.value = cleaned;
+      }
+    });
+  });
+
+  // 13. Cari NIK Terdaftar (Opsional Auto-Fill di Form Input Pengeluaran Obat)
+  var lookupNikInput = document.getElementById('lookup_nik_input');
+  var lookupNikBtn = document.getElementById('lookupNikBtn');
+  var lookupNikResult = document.getElementById('lookupNikResult');
+
+  function runNikLookup() {
+    if (!lookupNikInput || !lookupNikResult) return;
+    var nik = lookupNikInput.value.replace(/\D/g, '').slice(0, 16);
+    lookupNikInput.value = nik;
+
+    if (nik.length !== 16) {
+      lookupNikResult.className = 'alert alert-error';
+      lookupNikResult.style.marginBottom = '0';
+      lookupNikResult.textContent = 'Masukkan tepat 16 digit NIK KTP untuk mencari akun terdaftar.';
+      return;
+    }
+
+    if (lookupNikBtn) lookupNikBtn.disabled = true;
+    lookupNikResult.className = 'alert alert-info';
+    lookupNikResult.style.marginBottom = '0';
+    lookupNikResult.textContent = 'Mencari data NIK di database...';
+
+    fetch('api_user_lookup.php?nik=' + encodeURIComponent(nik), { credentials: 'same-origin' })
+      .then(function (res) {
+        return res.json();
+      })
+      .then(function (data) {
+        if (lookupNikBtn) lookupNikBtn.disabled = false;
+        if (data && data.found && data.user) {
+          var namaEl = document.getElementById('nama_peminta');
+          var katEl = document.getElementById('kategori_pemohon');
+          var jenisEl = document.getElementById('jenis_identitas');
+          var nomorEl = document.getElementById('nomor_identitas');
+
+          if (namaEl) namaEl.value = data.user.nama_lengkap || '';
+          if (katEl && data.user.kategori_pemohon) {
+            katEl.value = data.user.kategori_pemohon;
+          }
+          if (jenisEl) {
+            var targetJenis = data.user.jenis_identitas || 'KTP';
+            var hasOpt = Array.prototype.some.call(jenisEl.options, function (opt) {
+              return opt.value === targetJenis;
+            });
+            jenisEl.value = hasOpt ? targetJenis : 'KTP';
+            jenisEl.dispatchEvent(new Event('change'));
+          }
+          if (nomorEl) nomorEl.value = data.user.nomor_identitas || nik;
+
+          lookupNikResult.className = 'alert alert-success';
+          lookupNikResult.style.marginBottom = '0';
+          lookupNikResult.textContent = data.message || 'Akun terdaftar ditemukan dan data berhasil diisi otomatis.';
+        } else {
+          var nomorEl2 = document.getElementById('nomor_identitas');
+          if (nomorEl2 && !nomorEl2.value.trim()) {
+            nomorEl2.value = nik;
+          }
+          lookupNikResult.className = 'alert alert-info';
+          lookupNikResult.style.marginBottom = '0';
+          lookupNikResult.textContent =
+            (data && data.message) ||
+            'NIK belum terdaftar di sistem. Anda tetap aman melanjutkan input sebagai pasien walk-in.';
+        }
+      })
+      .catch(function () {
+        if (lookupNikBtn) lookupNikBtn.disabled = false;
+        lookupNikResult.className = 'alert alert-error';
+        lookupNikResult.style.marginBottom = '0';
+        lookupNikResult.textContent = 'Gagal menghubungi server untuk pencarian NIK.';
+      });
+  }
+
+  if (lookupNikBtn && lookupNikInput) {
+    lookupNikBtn.addEventListener('click', runNikLookup);
+    lookupNikInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runNikLookup();
+      }
+    });
   }
 })();

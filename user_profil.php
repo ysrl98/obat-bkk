@@ -34,79 +34,95 @@ $form = [
 $errors = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $token = $_POST['csrf_token'] ?? null;
-
-    if (!verify_csrf($token)) {
-        $errors[] = 'Token keamanan tidak valid. Silakan muat ulang halaman.';
+    if (is_post_size_exceeded()) {
+        $errors[] = 'Ukuran file yang diunggah melebihi batas maksimum server. Silakan pilih file foto/scan KTP maksimal 5 MB.';
     } else {
-        $form['nama_lengkap'] = trim((string) ($_POST['nama_lengkap'] ?? ''));
-        $form['tempat_lahir'] = trim((string) ($_POST['tempat_lahir'] ?? ''));
-        $form['tanggal_lahir'] = trim((string) ($_POST['tanggal_lahir'] ?? ''));
-        $form['alamat'] = trim((string) ($_POST['alamat'] ?? ''));
-        $form['no_hp'] = trim((string) ($_POST['no_hp'] ?? ''));
+        $token = $_POST['csrf_token'] ?? null;
 
-        $namaLen = function_exists('mb_strlen') ? mb_strlen($form['nama_lengkap'], 'UTF-8') : strlen($form['nama_lengkap']);
-        if ($form['nama_lengkap'] === '' || $namaLen < 3 || $namaLen > 100) {
-            $errors[] = 'Nama lengkap wajib diisi (3–100 karakter).';
-        }
+        if (!verify_csrf($token)) {
+            $errors[] = 'Token keamanan tidak valid. Silakan muat ulang halaman.';
+        } else {
+            $form['nama_lengkap'] = trim((string) ($_POST['nama_lengkap'] ?? ''));
+            $form['tempat_lahir'] = trim((string) ($_POST['tempat_lahir'] ?? ''));
+            $form['tanggal_lahir'] = trim((string) ($_POST['tanggal_lahir'] ?? ''));
+            $form['alamat'] = trim((string) ($_POST['alamat'] ?? ''));
+            $form['no_hp'] = trim((string) ($_POST['no_hp'] ?? ''));
 
-        if ($form['tanggal_lahir'] !== '') {
-            $dtLahir = DateTimeImmutable::createFromFormat('Y-m-d', $form['tanggal_lahir']);
-            if (!$dtLahir || $dtLahir->format('Y-m-d') !== $form['tanggal_lahir']) {
-                $errors[] = 'Format tanggal lahir tidak valid.';
-            }
-        }
-
-        if ($form['no_hp'] !== '' && (strlen($form['no_hp']) < 8 || strlen($form['no_hp']) > 20)) {
-            $errors[] = 'No. HP / WhatsApp minimal 8 karakter.';
-        }
-
-        $upload = ['ok' => true, 'error' => null, 'filename' => null, 'original_name' => null, 'mime' => null];
-        if (empty($errors) && isset($_FILES['ktp_file'])) {
-            $upload = handle_ktp_upload($_FILES['ktp_file']);
-            if (!$upload['ok']) {
-                $errors[] = (string) $upload['error'];
-            }
-        }
-
-        if (empty($errors)) {
-            $oldFile = $userRow['identitas_file'] ?? null;
-            $newFile = $upload['filename'] !== null ? $upload['filename'] : $oldFile;
-            $newOriginal = $upload['filename'] !== null ? $upload['original_name'] : ($userRow['identitas_original_name'] ?? null);
-            $newMime = $upload['filename'] !== null ? $upload['mime'] : ($userRow['identitas_mime'] ?? null);
-
-            $upd = $pdo->prepare(
-                'UPDATE users SET
-                  nama_lengkap = :nama,
-                  tempat_lahir = :tempat,
-                  tanggal_lahir = :tgl_lahir,
-                  alamat = :alamat,
-                  no_hp = :hp,
-                  identitas_file = :file,
-                  identitas_original_name = :ori,
-                  identitas_mime = :mime
-                 WHERE id = :id'
-            );
-            $upd->execute([
-                ':nama' => $form['nama_lengkap'],
-                ':tempat' => $form['tempat_lahir'] !== '' ? $form['tempat_lahir'] : null,
-                ':tgl_lahir' => $form['tanggal_lahir'] !== '' ? $form['tanggal_lahir'] : null,
-                ':alamat' => $form['alamat'] !== '' ? $form['alamat'] : null,
-                ':hp' => $form['no_hp'] !== '' ? $form['no_hp'] : null,
-                ':file' => $newFile,
-                ':ori' => $newOriginal,
-                ':mime' => $newMime,
-                ':id' => $currId,
-            ]);
-
-            if ($upload['filename'] !== null && !empty($oldFile) && $oldFile !== $newFile) {
-                delete_ktp_file_if_unused($pdo, (string) $oldFile);
+            $namaLen = str_len_utf8($form['nama_lengkap']);
+            if ($form['nama_lengkap'] === '' || $namaLen < 3 || $namaLen > 100) {
+                $errors[] = 'Nama lengkap wajib diisi (3–100 karakter).';
             }
 
-            refresh_session_user($pdo);
-            set_flash('success', 'Data pribadi dan KTP Anda berhasil diperbarui.');
-            header('Location: user_profil.php');
-            exit;
+            if ($form['tempat_lahir'] !== '' && str_len_utf8($form['tempat_lahir']) > 100) {
+                $errors[] = 'Tempat lahir maksimal 100 karakter.';
+            }
+
+            if ($form['tanggal_lahir'] === '') {
+                $errors[] = 'Tanggal lahir wajib diisi karena digunakan untuk verifikasi masuk portal.';
+            } else {
+                $dtLahir = DateTimeImmutable::createFromFormat('Y-m-d', $form['tanggal_lahir']);
+                if (!$dtLahir || $dtLahir->format('Y-m-d') !== $form['tanggal_lahir']) {
+                    $errors[] = 'Format tanggal lahir tidak valid.';
+                } elseif ($form['tanggal_lahir'] > date('Y-m-d')) {
+                    $errors[] = 'Tanggal lahir tidak boleh melebihi tanggal hari ini.';
+                }
+            }
+
+            if ($form['alamat'] !== '' && str_len_utf8($form['alamat']) > 500) {
+                $errors[] = 'Alamat maksimal 500 karakter.';
+            }
+
+            if ($form['no_hp'] !== '' && (strlen($form['no_hp']) < 8 || strlen($form['no_hp']) > 20)) {
+                $errors[] = 'No. HP / WhatsApp harus 8–20 karakter.';
+            }
+
+            $upload = ['ok' => true, 'error' => null, 'filename' => null, 'original_name' => null, 'mime' => null];
+            if (empty($errors) && isset($_FILES['ktp_file'])) {
+                $upload = handle_ktp_upload($_FILES['ktp_file']);
+                if (!$upload['ok']) {
+                    $errors[] = (string) $upload['error'];
+                }
+            }
+
+            if (empty($errors)) {
+                $oldFile = $userRow['identitas_file'] ?? null;
+                $newFile = $upload['filename'] !== null ? $upload['filename'] : $oldFile;
+                $newOriginal = $upload['filename'] !== null ? $upload['original_name'] : ($userRow['identitas_original_name'] ?? null);
+                $newMime = $upload['filename'] !== null ? $upload['mime'] : ($userRow['identitas_mime'] ?? null);
+
+                $upd = $pdo->prepare(
+                    'UPDATE users SET
+                      nama_lengkap = :nama,
+                      tempat_lahir = :tempat,
+                      tanggal_lahir = :tgl_lahir,
+                      alamat = :alamat,
+                      no_hp = :hp,
+                      identitas_file = :file,
+                      identitas_original_name = :ori,
+                      identitas_mime = :mime
+                     WHERE id = :id'
+                );
+                $upd->execute([
+                    ':nama' => $form['nama_lengkap'],
+                    ':tempat' => $form['tempat_lahir'] !== '' ? $form['tempat_lahir'] : null,
+                    ':tgl_lahir' => $form['tanggal_lahir'],
+                    ':alamat' => $form['alamat'] !== '' ? $form['alamat'] : null,
+                    ':hp' => $form['no_hp'] !== '' ? $form['no_hp'] : null,
+                    ':file' => $newFile,
+                    ':ori' => $newOriginal,
+                    ':mime' => $newMime,
+                    ':id' => $currId,
+                ]);
+
+                if ($upload['filename'] !== null && !empty($oldFile) && $oldFile !== $newFile) {
+                    delete_ktp_file_if_unused($pdo, (string) $oldFile);
+                }
+
+                refresh_session_user($pdo);
+                set_flash('success', 'Data pribadi dan KTP Anda berhasil diperbarui.');
+                header('Location: user_profil.php');
+                exit;
+            }
         }
     }
 }
@@ -118,7 +134,7 @@ require_once __DIR__ . '/includes/user_header.php';
   <div class="card-header">
     <div>
       <h2 class="card-title">Data Pribadi &amp; KTP</h2>
-      <p class="card-subtitle">NIK digunakan untuk masuk ke portal tanpa kata sandi.</p>
+      <p class="card-subtitle">NIK dan Tanggal Lahir digunakan untuk masuk ke portal tanpa kata sandi.</p>
     </div>
   </div>
 
@@ -179,13 +195,15 @@ require_once __DIR__ . '/includes/user_header.php';
         </div>
 
         <div class="form-group">
-          <label for="tanggal_lahir" class="form-label">Tanggal Lahir</label>
+          <label for="tanggal_lahir" class="form-label">Tanggal Lahir <span class="required-star">*</span></label>
           <input
             type="date"
             id="tanggal_lahir"
             name="tanggal_lahir"
             class="form-control"
+            max="<?= e(date('Y-m-d')) ?>"
             value="<?= e($form['tanggal_lahir']) ?>"
+            required
           >
         </div>
 

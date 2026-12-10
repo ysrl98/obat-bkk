@@ -113,5 +113,11 @@ $wb->addSheet(
     [0, 2, 3, 4]
 );
 
-$wb->download('laporan_pengeluaran_obat_bkk_' . date('Ymd_His') . '.xlsx');
-exit;
+try {
+    $wb->download('laporan_pengeluaran_obat_bkk_' . date('Ymd_His') . '.xlsx');
+    exit;
+} catch (Throwable $t) {
+    set_flash('error', format_server_error('Gagal membuat file laporan Excel (.xlsx). Pastikan ekstensi PHP ZipArchive aktif dan coba lagi.', $t, 'BKK Export Excel'));
+    header('Location: pengeluaran_riwayat.php');
+    exit;
+}

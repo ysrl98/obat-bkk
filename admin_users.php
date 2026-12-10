@@ -19,6 +19,7 @@ $newForm = [
     'nama_lengkap' => '',
     'role' => 'petugas',
     'no_hp' => '',
+    'tanggal_lahir' => '',
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -36,13 +37,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $newForm['nama_lengkap'] = trim((string) ($_POST['nama_lengkap'] ?? ''));
         $newForm['role'] = trim((string) ($_POST['role'] ?? 'petugas'));
         $newForm['no_hp'] = trim((string) ($_POST['no_hp'] ?? ''));
+        $newForm['tanggal_lahir'] = trim((string) ($_POST['tanggal_lahir'] ?? ''));
         $pass = (string) ($_POST['password'] ?? '');
 
-        if ($newForm['nama_lengkap'] === '' || strlen($newForm['nama_lengkap']) < 3) {
-            $createErrors[] = 'Nama lengkap minimal 3 karakter.';
+        $namaLen = str_len_utf8($newForm['nama_lengkap']);
+        if ($newForm['nama_lengkap'] === '' || $namaLen < 3 || $namaLen > 100) {
+            $createErrors[] = 'Nama lengkap wajib diisi (3–100 karakter).';
         }
         if (!in_array($newForm['role'], $allowedRoles, true)) {
             $createErrors[] = 'Role pengguna tidak valid.';
+        }
+        if ($newForm['no_hp'] !== '' && str_len_utf8($newForm['no_hp']) > 30) {
+            $createErrors[] = 'No. HP maksimal 30 karakter.';
         }
 
         $isUserRole = ($newForm['role'] === 'user');
@@ -53,12 +59,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $newForm['username'] = $nikClean;
             }
+            $dtLahir = DateTimeImmutable::createFromFormat('Y-m-d', $newForm['tanggal_lahir']);
+            if (!$dtLahir || $dtLahir->format('Y-m-d') !== $newForm['tanggal_lahir']) {
+                $createErrors[] = 'Untuk peran Pemohon/User, Tanggal Lahir wajib diisi dengan format yang valid.';
+            } elseif ($newForm['tanggal_lahir'] > date('Y-m-d')) {
+                $createErrors[] = 'Tanggal Lahir tidak boleh melebihi tanggal hari ini.';
+            }
         } else {
             if (!preg_match('/^[a-zA-Z0-9._-]{4,50}$/', $newForm['username'])) {
                 $createErrors[] = 'Username harus 4–50 karakter tanpa spasi.';
             }
             if (strlen($pass) < 6) {
                 $createErrors[] = 'Kata sandi minimal 6 karakter untuk akun Admin/Petugas.';
+            }
+            if ($newForm['tanggal_lahir'] !== '') {
+                $dtLahir = DateTimeImmutable::createFromFormat('Y-m-d', $newForm['tanggal_lahir']);
+                if (!$dtLahir || $dtLahir->format('Y-m-d') !== $newForm['tanggal_lahir'] || $newForm['tanggal_lahir'] > date('Y-m-d')) {
+                    $createErrors[] = 'Format Tanggal Lahir tidak valid.';
+                }
             }
         }
 
@@ -77,20 +95,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     : password_hash($pass, PASSWORD_BCRYPT);
 
                 $ins = $pdo->prepare(
-                    'INSERT INTO users (username, password_hash, nama_lengkap, role, no_hp, kategori_pemohon, jenis_identitas, nomor_identitas)
-                     VALUES (:u, :h, :n, :r, :hp, :kat, :jid, :nid)'
+                    'INSERT INTO users (username, password_hash, nama_lengkap, tanggal_lahir, role, no_hp, kategori_pemohon, jenis_identitas, nomor_identitas)
+                     VALUES (:u, :h, :n, :tgl, :r, :hp, :kat, :jid, :nid)'
                 );
                 $ins->execute([
                     ':u' => $newForm['username'],
                     ':h' => $finalPassHash,
                     ':n' => $newForm['nama_lengkap'],
+                    ':tgl' => $newForm['tanggal_lahir'] !== '' ? $newForm['tanggal_lahir'] : null,
                     ':r' => $newForm['role'],
                     ':hp' => $newForm['no_hp'] !== '' ? $newForm['no_hp'] : null,
                     ':kat' => $isUserRole ? 'Umum' : 'Pegawai',
                     ':jid' => $isUserRole ? 'KTP' : 'Kartu Pegawai / ID Card',
                     ':nid' => $isUserRole ? $newForm['username'] : null,
                 ]);
-                set_flash('success', 'Akun "' . $newForm['username'] . '" berhasil dibuat.');
+                $newUserId = (int) $pdo->lastInsertId();
+                $linkedCount = 0;
+                if ($isUserRole) {
+                    $linkedCount = backfill_pengeluaran_user_by_nik($pdo, $newUserId, $newForm['username']);
+                }
+                $msg = 'Akun "' . $newForm['username'] . '" berhasil dibuat.';
+                if ($linkedCount > 0) {
+                    $msg .= ' (' . $linkedCount . ' riwayat pengeluaran obat walk-in otomatis ditautkan.)';
+                }
+                set_flash('success', $msg);
                 header('Location: admin_users.php');
                 exit;
             }
@@ -103,9 +131,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($targetId === $currAdminId && $targetRole !== 'admin') {
             set_flash('error', 'Anda tidak dapat menurunkan role akun Anda sendiri.');
         } else {
-            $upd = $pdo->prepare('UPDATE users SET role = :r WHERE id = :id');
-            $upd->execute([':r' => $targetRole, ':id' => $targetId]);
-            set_flash('success', 'Peran pengguna berhasil diperbarui.');
+            $tStmt = $pdo->prepare('SELECT username, nomor_identitas, tanggal_lahir FROM users WHERE id = :id LIMIT 1');
+            $tStmt->execute([':id' => $targetId]);
+            $tRow = $tStmt->fetch();
+            if (!$tRow) {
+                set_flash('error', 'Akun tidak ditemukan.');
+            } elseif ($targetRole === 'user') {
+                $nikTarget = preg_replace('/\D/', '', (string) ($tRow['nomor_identitas'] ?? '')) ?? '';
+                if (!preg_match('/^\d{16}$/', $nikTarget) || empty($tRow['tanggal_lahir'])) {
+                    set_flash('error', 'Gagal mengubah peran ke User: akun tersebut wajib memiliki NIK KTP 16 digit dan Tanggal Lahir yang valid terlebih dahulu.');
+                } else {
+                    $upd = $pdo->prepare("UPDATE users SET role = :r, jenis_identitas = 'KTP', nomor_identitas = :nik WHERE id = :id");
+                    $upd->execute([':r' => $targetRole, ':nik' => $nikTarget, ':id' => $targetId]);
+                    $linkedCount = backfill_pengeluaran_user_by_nik($pdo, $targetId, $nikTarget);
+                    $msg = 'Peran pengguna berhasil diperbarui.';
+                    if ($linkedCount > 0) {
+                        $msg .= ' (' . $linkedCount . ' riwayat pengeluaran obat walk-in otomatis ditautkan.)';
+                    }
+                    set_flash('success', $msg);
+                }
+            } else {
+                $upd = $pdo->prepare('UPDATE users SET role = :r WHERE id = :id');
+                $upd->execute([':r' => $targetRole, ':id' => $targetId]);
+                set_flash('success', 'Peran pengguna berhasil diperbarui.');
+            }
+        }
+        header('Location: admin_users.php');
+        exit;
+    } elseif ($action === 'update_tgl_lahir') {
+        $targetId = filter_input(INPUT_POST, 'user_id', FILTER_VALIDATE_INT);
+        $tglBaru = trim((string) ($_POST['tanggal_lahir'] ?? ''));
+        $dtLahir = DateTimeImmutable::createFromFormat('Y-m-d', $tglBaru);
+        if (!$targetId || !$dtLahir || $dtLahir->format('Y-m-d') !== $tglBaru || $tglBaru > date('Y-m-d')) {
+            set_flash('error', 'Tanggal lahir tidak valid atau melebihi hari ini.');
+        } else {
+            $upd = $pdo->prepare('UPDATE users SET tanggal_lahir = :tgl WHERE id = :id');
+            $upd->execute([':tgl' => $tglBaru, ':id' => $targetId]);
+            set_flash('success', 'Tanggal lahir pengguna berhasil diperbarui.');
         }
         header('Location: admin_users.php');
         exit;
@@ -130,10 +192,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sel->execute([':id' => $targetId]);
             $targetRow = $sel->fetch();
             if ($targetRow) {
-                $del = $pdo->prepare('DELETE FROM users WHERE id = :id');
-                $del->execute([':id' => $targetId]);
-                delete_ktp_file_if_unused($pdo, $targetRow['identitas_file'] ?? null);
-                set_flash('success', 'Akun "' . $targetRow['username'] . '" berhasil dihapus.');
+                $cntPengajuanStmt = $pdo->prepare('SELECT COUNT(*) FROM pengajuan_obat WHERE user_id = :id');
+                $cntPengajuanStmt->execute([':id' => $targetId]);
+                $cntPengajuan = (int) $cntPengajuanStmt->fetchColumn();
+
+                $cntPengeluaranStmt = $pdo->prepare('SELECT COUNT(*) FROM pengeluaran_obat WHERE user_id = :id');
+                $cntPengeluaranStmt->execute([':id' => $targetId]);
+                $cntPengeluaran = (int) $cntPengeluaranStmt->fetchColumn();
+
+                if ($cntPengajuan > 0 || $cntPengeluaran > 0) {
+                    set_flash(
+                        'error',
+                        'Akun "' . $targetRow['username'] . '" tidak dapat dihapus karena masih memiliki '
+                        . $cntPengajuan . ' riwayat pengajuan obat dan ' . $cntPengeluaran
+                        . ' riwayat pengeluaran obat. Arsip instansi harus tetap terjaga.'
+                    );
+                } else {
+                    $del = $pdo->prepare('DELETE FROM users WHERE id = :id');
+                    $del->execute([':id' => $targetId]);
+                    delete_ktp_file_if_unused($pdo, $targetRow['identitas_file'] ?? null);
+                    set_flash('success', 'Akun "' . $targetRow['username'] . '" berhasil dihapus.');
+                }
             }
         }
         header('Location: admin_users.php');
@@ -142,9 +221,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $usersList = $pdo->query(
-    'SELECT id, username, nama_lengkap, role, no_hp, kategori_pemohon, jenis_identitas, nomor_identitas, identitas_file, identitas_mime, created_at
-     FROM users
-     ORDER BY FIELD(role, "admin", "petugas", "user"), id ASC'
+    'SELECT u.id, u.username, u.nama_lengkap, u.tanggal_lahir, u.role, u.no_hp, u.kategori_pemohon, u.jenis_identitas, u.nomor_identitas, u.identitas_file, u.identitas_mime, u.created_at,
+            (SELECT COUNT(*) FROM pengajuan_obat p WHERE p.user_id = u.id) AS cnt_pengajuan,
+            (SELECT COUNT(*) FROM pengeluaran_obat o WHERE o.user_id = u.id) AS cnt_pengeluaran
+     FROM users u
+     ORDER BY FIELD(u.role, "admin", "petugas", "user"), u.id ASC'
 )->fetchAll();
 
 require_once __DIR__ . '/includes/header.php';
@@ -196,6 +277,10 @@ require_once __DIR__ . '/includes/header.php';
           <input type="text" id="new_hp" name="no_hp" class="form-control" value="<?= e($newForm['no_hp']) ?>">
         </div>
         <div>
+          <label for="new_tgl_lahir" class="form-label">Tanggal Lahir (Wajib utk User)</label>
+          <input type="date" id="new_tgl_lahir" name="tanggal_lahir" class="form-control" max="<?= e(date('Y-m-d')) ?>" value="<?= e($newForm['tanggal_lahir']) ?>">
+        </div>
+        <div>
           <label for="new_pass" class="form-label">Kata Sandi (Admin/Petugas)</label>
           <input type="password" id="new_pass" name="password" class="form-control" minlength="6" placeholder="Kosongkan bila role User">
         </div>
@@ -222,7 +307,7 @@ require_once __DIR__ . '/includes/header.php';
           <th>Nama &amp; Username</th>
           <th>Kontak &amp; Identitas</th>
           <th>Peran (Role)</th>
-          <th>Reset Kata Sandi</th>
+          <th>Verifikasi / Reset Sandi</th>
           <th>Aksi</th>
         </tr>
       </thead>
@@ -274,7 +359,13 @@ require_once __DIR__ . '/includes/header.php';
             </td>
             <td>
               <?php if ($u['role'] === 'user'): ?>
-                <span class="badge badge-muted">Login pakai NIK</span>
+                <form action="admin_users.php" method="post" style="display: flex; gap: 6px; align-items: center;">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="update_tgl_lahir">
+                  <input type="hidden" name="user_id" value="<?= $uid ?>">
+                  <input type="date" name="tanggal_lahir" class="form-control" style="padding: 5px 8px; font-size: 0.82rem; min-width: 135px;" max="<?= e(date('Y-m-d')) ?>" value="<?= e((string) ($u['tanggal_lahir'] ?? '')) ?>" title="Tanggal Lahir (untuk login pemohon)" required>
+                  <button type="submit" class="btn btn-outline btn-sm">Simpan</button>
+                </form>
               <?php else: ?>
                 <form action="admin_users.php" method="post" style="display: flex; gap: 6px; align-items: center;">
                   <?= csrf_field() ?>
@@ -286,8 +377,13 @@ require_once __DIR__ . '/includes/header.php';
               <?php endif; ?>
             </td>
             <td>
+              <?php
+              $hasHistory = ((int) ($u['cnt_pengajuan'] ?? 0) > 0) || ((int) ($u['cnt_pengeluaran'] ?? 0) > 0);
+              ?>
               <?php if ($uid === $currAdminId): ?>
                 <span class="badge badge-tosca">Akun Aktif</span>
+              <?php elseif ($hasHistory): ?>
+                <span class="badge badge-muted" title="Memiliki <?= (int) $u['cnt_pengajuan'] ?> pengajuan &amp; <?= (int) $u['cnt_pengeluaran'] ?> pengeluaran obat. Tidak dapat dihapus demi arsip.">Arsip Dilindungi</span>
               <?php else: ?>
                 <form action="admin_users.php" method="post" onsubmit="return confirm('Hapus akun @<?= e($u['username']) ?> secara permanen?');" style="margin: 0;">
                   <?= csrf_field() ?>

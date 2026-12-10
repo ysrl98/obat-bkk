@@ -144,11 +144,11 @@ VALUES
 INSERT INTO `pengeluaran_obat`
   (`kode_kunjungan`, `tanggal_pengeluaran`, `nama_peminta`, `kategori_pemohon`, `lokasi_pelayanan`, `keluhan`, `nama_obat`, `jumlah_obat`, `satuan_obat`, `nama_pemberi`, `jenis_identitas`, `nomor_identitas`, `ktp_file`, `ktp_original_name`, `ktp_mime`, `created_by`, `user_id`)
 SELECT * FROM (
-  SELECT CONCAT('BKK-', DATE_FORMAT(CURDATE(), '%Y%m%d'), '-0001') AS kode, CURDATE() AS tgl, 'Ahmad Fauzi' AS peminta, 'Penumpang' AS kat, 'Bandara Syamsudin Noor' AS lok, 'Demam dan sakit kepala sejak kemarin malam' AS keluhan, 'Paracetamol 500 mg' AS obat, 10 AS jml, 'Tablet' AS sat, 'Apt. Rina Kartika, S.Farm' AS pemberi, 'KTP' AS jid, NULL AS nid, NULL AS ktp, NULL AS ktp_ori, NULL AS mime, 2 AS cby, NULL AS uid
+  SELECT CONCAT('BKK-', DATE_FORMAT(CURDATE(), '%Y%m%d'), '-0001') AS kode, CURDATE() AS tgl, 'Ahmad Fauzi' AS peminta, 'ABK / Pelaut' AS kat, 'Bandara Syamsudin Noor' AS lok, 'Demam dan sakit kepala sejak kemarin malam' AS keluhan, 'Paracetamol 500 mg' AS obat, 10 AS jml, 'Tablet' AS sat, 'Apt. Rina Kartika, S.Farm' AS pemberi, 'KTP' AS jid, '6371030511950003' AS nid, NULL AS ktp, NULL AS ktp_ori, NULL AS mime, 2 AS cby, 5 AS uid
   UNION ALL
   SELECT CONCAT('BKK-', DATE_FORMAT(CURDATE(), '%Y%m%d'), '-0002'), CURDATE(), 'Siti Rahmawati', 'Pegawai', 'Kantor Induk BKK Banjarmasin', 'Mual, nyeri ulu hati, dan perut kembung sebelum makan', 'Antasida Doen', 1, 'Strip', 'Apt. Rina Kartika, S.Farm', 'Kartu Pegawai / ID Card', NULL, NULL, NULL, NULL, 2, NULL
   UNION ALL
-  SELECT CONCAT('BKK-', DATE_FORMAT(CURDATE(), '%Y%m%d'), '-0003'), CURDATE(), 'Budi Santoso', 'ABK / Pelaut', 'Pelabuhan Trisakti', 'Diare ringan setelah perjalanan laut', 'Oralit 200 ml', 6, 'Sachet', 'Administrator BKK Banjarmasin', 'Buku Pelaut (Seaman Book)', '6371011205920001', NULL, NULL, NULL, 1, 3
+  SELECT CONCAT('BKK-', DATE_FORMAT(CURDATE(), '%Y%m%d'), '-0003'), CURDATE(), 'Budi Santoso', 'Penumpang', 'Pelabuhan Trisakti', 'Diare ringan setelah perjalanan laut', 'Oralit 200 ml', 6, 'Sachet', 'Administrator BKK Banjarmasin', 'KTP', '6371011205920001', NULL, NULL, NULL, 1, 3
   UNION ALL
   SELECT CONCAT('BKK-', DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 DAY), '%Y%m%d'), '-0004'), DATE_SUB(CURDATE(), INTERVAL 1 DAY), 'Hendra Wijaya', 'ABK / Pelaut', 'Pelabuhan Trisakti', 'Gatal-gatal alergi udara pada lengan', 'Cetirizine 10 mg', 10, 'Tablet', 'Apt. Rina Kartika, S.Farm', 'Paspor', NULL, NULL, NULL, NULL, 2, NULL
   UNION ALL

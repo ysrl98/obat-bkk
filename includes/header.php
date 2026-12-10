@@ -53,46 +53,6 @@ $roleBadgeText = $roleLabelMap[$role] ?? ucfirst($role);
     </div>
 
     <nav class="sidebar-nav">
-      <?php if ($role === 'user'): ?>
-        <div class="sidebar-section-label">Menu Pemohon</div>
-
-        <a href="user_dashboard.php" class="nav-item <?= $activeMenu === 'user_dashboard' ? 'active' : '' ?>">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="9" rx="1"></rect>
-            <rect x="14" y="3" width="7" height="5" rx="1"></rect>
-            <rect x="14" y="12" width="7" height="9" rx="1"></rect>
-            <rect x="3" y="16" width="7" height="5" rx="1"></rect>
-          </svg>
-          <span>Beranda &amp; Status</span>
-        </a>
-
-        <a href="pengajuan_tambah.php" class="nav-item <?= $activeMenu === 'pengajuan_tambah' ? 'active' : '' ?>">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 5v14"></path>
-            <path d="M5 12h14"></path>
-            <rect x="3" y="3" width="18" height="18" rx="3"></rect>
-          </svg>
-          <span>Ajukan Permintaan Obat</span>
-        </a>
-
-        <a href="user_riwayat.php" class="nav-item <?= $activeMenu === 'user_riwayat' ? 'active' : '' ?>">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
-          <span>Riwayat Pengambilan</span>
-        </a>
-
-        <a href="profil.php" class="nav-item <?= $activeMenu === 'profil' ? 'active' : '' ?>">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-            <circle cx="12" cy="7" r="4"></circle>
-          </svg>
-          <span>Profil &amp; Identitas</span>
-        </a>
-      <?php else: ?>
         <div class="sidebar-section-label">Menu Operasional</div>
 
         <a href="index.php" class="nav-item <?= $activeMenu === 'dashboard' ? 'active' : '' ?>">
@@ -165,7 +125,6 @@ $roleBadgeText = $roleLabelMap[$role] ?? ucfirst($role);
             <span>Backup Database Excel</span>
           </a>
         <?php endif; ?>
-      <?php endif; ?>
     </nav>
 
     <div class="sidebar-footer">

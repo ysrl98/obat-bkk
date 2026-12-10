@@ -137,7 +137,7 @@ $flash = get_flash();
         </form>
 
         <div class="auth-switch-link">
-          Pemohon / Pasien? <a href="user_login.php">Masuk pakai NIK di Portal User</a>
+          Pemohon / Pasien? <a href="user_login.php">Masuk pakai NIK &amp; Tanggal Lahir di Portal User</a>
         </div>
 
         <div class="login-footer-note">

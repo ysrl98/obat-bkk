@@ -176,5 +176,11 @@ $wb->addSheet(
     [5 => 36.0]
 );
 
-$wb->download('backup_database_bkk_obat_' . date('Ymd_His') . '.xlsx');
-exit;
+try {
+    $wb->download('backup_database_bkk_obat_' . date('Ymd_His') . '.xlsx');
+    exit;
+} catch (Throwable $t) {
+    set_flash('error', format_server_error('Gagal membuat file backup Excel (.xlsx). Pastikan ekstensi PHP ZipArchive aktif dan coba lagi.', $t, 'BKK Backup Excel'));
+    header('Location: admin_backup.php');
+    exit;
+}

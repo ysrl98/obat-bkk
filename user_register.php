@@ -22,113 +22,138 @@ $form = [
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $token = $_POST['csrf_token'] ?? null;
-    $rawNik = trim((string) ($_POST['nik'] ?? ''));
-    $form['nik'] = preg_replace('/\D/', '', $rawNik) ?? '';
-    $form['nama_lengkap'] = trim((string) ($_POST['nama_lengkap'] ?? ''));
-    $form['tempat_lahir'] = trim((string) ($_POST['tempat_lahir'] ?? ''));
-    $form['tanggal_lahir'] = trim((string) ($_POST['tanggal_lahir'] ?? ''));
-    $form['alamat'] = trim((string) ($_POST['alamat'] ?? ''));
-    $form['no_hp'] = trim((string) ($_POST['no_hp'] ?? ''));
+    if (is_post_size_exceeded()) {
+        $errors[] = 'Ukuran file yang diunggah melebihi batas maksimum server. Silakan pilih file foto/scan KTP maksimal 5 MB.';
+    } else {
+        $token = $_POST['csrf_token'] ?? null;
+        $rawNik = trim((string) ($_POST['nik'] ?? ''));
+        $form['nik'] = preg_replace('/\D/', '', $rawNik) ?? '';
+        $form['nama_lengkap'] = trim((string) ($_POST['nama_lengkap'] ?? ''));
+        $form['tempat_lahir'] = trim((string) ($_POST['tempat_lahir'] ?? ''));
+        $form['tanggal_lahir'] = trim((string) ($_POST['tanggal_lahir'] ?? ''));
+        $form['alamat'] = trim((string) ($_POST['alamat'] ?? ''));
+        $form['no_hp'] = trim((string) ($_POST['no_hp'] ?? ''));
 
-    if (!verify_csrf($token)) {
-        $errors[] = 'Sesi formulir tidak valid atau kedaluwarsa. Silakan muat ulang halaman dan coba lagi.';
-    }
+        $rl = check_login_rate_limit('user_register', 10, 600);
 
-    if (!preg_match('/^\d{16}$/', $form['nik'])) {
-        $errors[] = 'NIK wajib diisi tepat 16 digit angka.';
-    }
+        if (!verify_csrf($token)) {
+            $errors[] = 'Sesi formulir tidak valid atau kedaluwarsa. Silakan muat ulang halaman dan coba lagi.';
+        } elseif ($rl['blocked']) {
+            $errors[] = 'Terlalu banyak percobaan pendaftaran dari perangkat Anda. Silakan coba lagi dalam ' . $rl['wait_minutes'] . ' menit.';
+        }
 
-    $namaLen = function_exists('mb_strlen') ? mb_strlen($form['nama_lengkap'], 'UTF-8') : strlen($form['nama_lengkap']);
-    if ($form['nama_lengkap'] === '' || $namaLen < 3 || $namaLen > 100) {
-        $errors[] = 'Nama lengkap sesuai KTP wajib diisi (3–100 karakter).';
-    }
+        if (!preg_match('/^\d{16}$/', $form['nik'])) {
+            $errors[] = 'NIK wajib diisi tepat 16 digit angka.';
+        }
 
-    if ($form['tempat_lahir'] === '') {
-        $errors[] = 'Tempat lahir sesuai KTP wajib diisi.';
-    }
+        $namaLen = str_len_utf8($form['nama_lengkap']);
+        if ($form['nama_lengkap'] === '' || $namaLen < 3 || $namaLen > 100) {
+            $errors[] = 'Nama lengkap sesuai KTP wajib diisi (3–100 karakter).';
+        }
 
-    $dtLahir = DateTimeImmutable::createFromFormat('Y-m-d', $form['tanggal_lahir']);
-    if (!$dtLahir || $dtLahir->format('Y-m-d') !== $form['tanggal_lahir']) {
-        $errors[] = 'Tanggal lahir wajib diisi dengan format yang valid.';
-    }
+        $tempatLen = str_len_utf8($form['tempat_lahir']);
+        if ($form['tempat_lahir'] === '' || $tempatLen < 2 || $tempatLen > 100) {
+            $errors[] = 'Tempat lahir sesuai KTP wajib diisi (2–100 karakter).';
+        }
 
-    if ($form['alamat'] === '') {
-        $errors[] = 'Alamat sesuai KTP wajib diisi.';
-    }
+        $dtLahir = DateTimeImmutable::createFromFormat('Y-m-d', $form['tanggal_lahir']);
+        if (!$dtLahir || $dtLahir->format('Y-m-d') !== $form['tanggal_lahir']) {
+            $errors[] = 'Tanggal lahir wajib diisi dengan format yang valid.';
+        } elseif ($form['tanggal_lahir'] > date('Y-m-d')) {
+            $errors[] = 'Tanggal lahir tidak boleh melebihi tanggal hari ini.';
+        }
 
-    if ($form['no_hp'] !== '' && (strlen($form['no_hp']) < 8 || strlen($form['no_hp']) > 20)) {
-        $errors[] = 'No. HP / WhatsApp minimal 8 karakter.';
-    }
+        $alamatLen = str_len_utf8($form['alamat']);
+        if ($form['alamat'] === '' || $alamatLen > 500) {
+            $errors[] = 'Alamat sesuai KTP wajib diisi (maksimal 500 karakter).';
+        }
 
-    $upload = ['ok' => false, 'error' => 'Foto/scan KTP wajib diunggah.', 'filename' => null, 'original_name' => null, 'mime' => null];
-    if (empty($errors)) {
-        if (!isset($_FILES['ktp_file']) || ($_FILES['ktp_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-            $errors[] = 'Foto/scan KTP wajib diunggah.';
-        } else {
-            $upload = handle_ktp_upload($_FILES['ktp_file']);
-            if (!$upload['ok'] || empty($upload['filename'])) {
-                $errors[] = (string) ($upload['error'] ?: 'Foto/scan KTP wajib diunggah.');
+        if ($form['no_hp'] !== '' && (strlen($form['no_hp']) < 8 || strlen($form['no_hp']) > 20)) {
+            $errors[] = 'No. HP / WhatsApp harus 8–20 karakter.';
+        }
+
+        $upload = ['ok' => false, 'error' => 'Foto/scan KTP wajib diunggah.', 'filename' => null, 'original_name' => null, 'mime' => null];
+        if (empty($errors)) {
+            if (!isset($_FILES['ktp_file']) || ($_FILES['ktp_file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+                $errors[] = 'Foto/scan KTP wajib diunggah.';
+            } else {
+                $upload = handle_ktp_upload($_FILES['ktp_file']);
+                if (!$upload['ok'] || empty($upload['filename'])) {
+                    $errors[] = (string) ($upload['error'] ?: 'Foto/scan KTP wajib diunggah.');
+                }
             }
         }
-    }
 
-    if (empty($errors)) {
-        $pdo = get_db();
-        $checkStmt = $pdo->prepare('SELECT id FROM users WHERE nomor_identitas = :nik OR username = :uname LIMIT 1');
-        $checkStmt->execute([
-            ':nik' => $form['nik'],
-            ':uname' => $form['nik'],
-        ]);
+        if (empty($errors)) {
+            $pdo = get_db();
+            $checkStmt = $pdo->prepare('SELECT id FROM users WHERE nomor_identitas = :nik OR username = :uname LIMIT 1');
+            $checkStmt->execute([
+                ':nik' => $form['nik'],
+                ':uname' => $form['nik'],
+            ]);
 
-        if ($checkStmt->fetch()) {
-            delete_ktp_file($upload['filename']);
-            $errors[] = 'NIK ' . $form['nik'] . ' sudah terdaftar. Silakan langsung masuk menggunakan NIK Anda.';
-        } else {
-            try {
-                $randomHash = password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT);
-                $ins = $pdo->prepare(
-                    'INSERT INTO users
-                      (username, password_hash, nama_lengkap, tempat_lahir, tanggal_lahir, alamat, role, no_hp, kategori_pemohon, jenis_identitas, nomor_identitas, identitas_file, identitas_original_name, identitas_mime)
-                     VALUES
-                      (:username, :password_hash, :nama_lengkap, :tempat, :tgl_lahir, :alamat, :role, :no_hp, :kategori, :jenis_id, :nomor_id, :file, :ori, :mime)'
-                );
-                $ins->execute([
-                    ':username' => $form['nik'],
-                    ':password_hash' => $randomHash,
-                    ':nama_lengkap' => $form['nama_lengkap'],
-                    ':tempat' => $form['tempat_lahir'],
-                    ':tgl_lahir' => $form['tanggal_lahir'],
-                    ':alamat' => $form['alamat'],
-                    ':role' => 'user',
-                    ':no_hp' => $form['no_hp'] !== '' ? $form['no_hp'] : null,
-                    ':kategori' => 'Umum',
-                    ':jenis_id' => 'KTP',
-                    ':nomor_id' => $form['nik'],
-                    ':file' => $upload['filename'],
-                    ':ori' => $upload['original_name'],
-                    ':mime' => $upload['mime'],
-                ]);
-
-                $newId = (int) $pdo->lastInsertId();
-                login_user([
-                    'id' => $newId,
-                    'username' => $form['nik'],
-                    'nama_lengkap' => $form['nama_lengkap'],
-                    'role' => 'user',
-                    'nomor_identitas' => $form['nik'],
-                ]);
-
-                set_flash('success', 'Pendaftaran berhasil! Anda dapat masuk kembali kapan saja cukup menggunakan NIK ' . $form['nik'] . '.');
-                header('Location: user_dashboard.php');
-                exit;
-            } catch (Throwable $t) {
+            if ($checkStmt->fetch()) {
                 delete_ktp_file($upload['filename']);
-                $errors[] = 'Gagal menyimpan pendaftaran akun. Silakan coba lagi.';
+                record_login_failure('user_register', 600);
+                $errors[] = 'NIK ' . $form['nik'] . ' sudah terdaftar. Silakan langsung masuk menggunakan NIK dan Tanggal Lahir Anda.';
+            } else {
+                try {
+                    $pdo->beginTransaction();
+                    $randomHash = password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT);
+                    $ins = $pdo->prepare(
+                        'INSERT INTO users
+                          (username, password_hash, nama_lengkap, tempat_lahir, tanggal_lahir, alamat, role, no_hp, kategori_pemohon, jenis_identitas, nomor_identitas, identitas_file, identitas_original_name, identitas_mime)
+                         VALUES
+                          (:username, :password_hash, :nama_lengkap, :tempat, :tgl_lahir, :alamat, :role, :no_hp, :kategori, :jenis_id, :nomor_id, :file, :ori, :mime)'
+                    );
+                    $ins->execute([
+                        ':username' => $form['nik'],
+                        ':password_hash' => $randomHash,
+                        ':nama_lengkap' => $form['nama_lengkap'],
+                        ':tempat' => $form['tempat_lahir'],
+                        ':tgl_lahir' => $form['tanggal_lahir'],
+                        ':alamat' => $form['alamat'],
+                        ':role' => 'user',
+                        ':no_hp' => $form['no_hp'] !== '' ? $form['no_hp'] : null,
+                        ':kategori' => 'Umum',
+                        ':jenis_id' => 'KTP',
+                        ':nomor_id' => $form['nik'],
+                        ':file' => $upload['filename'],
+                        ':ori' => $upload['original_name'],
+                        ':mime' => $upload['mime'],
+                    ]);
+
+                    $newId = (int) $pdo->lastInsertId();
+                    $linkedCount = backfill_pengeluaran_user_by_nik($pdo, $newId, $form['nik']);
+                    $pdo->commit();
+
+                    record_login_failure('user_register', 600);
+                    login_user([
+                        'id' => $newId,
+                        'username' => $form['nik'],
+                        'nama_lengkap' => $form['nama_lengkap'],
+                        'role' => 'user',
+                        'nomor_identitas' => $form['nik'],
+                    ]);
+
+                    $flashMsg = 'Pendaftaran berhasil! Anda dapat masuk kembali kapan saja menggunakan NIK ' . $form['nik'] . ' dan Tanggal Lahir Anda.';
+                    if ($linkedCount > 0) {
+                        $flashMsg .= ' Sebanyak ' . $linkedCount . ' riwayat pengambilan obat sebelumnya berhasil ditautkan ke akun Anda.';
+                    }
+                    set_flash('success', $flashMsg);
+                    header('Location: user_dashboard.php');
+                    exit;
+                } catch (Throwable $t) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    delete_ktp_file($upload['filename']);
+                    $errors[] = format_server_error('Gagal menyimpan pendaftaran akun. Silakan coba lagi.', $t, 'BKK Register');
+                }
             }
+        } elseif (!empty($upload['filename'])) {
+            delete_ktp_file($upload['filename']);
         }
-    } elseif (!empty($upload['filename'])) {
-        delete_ktp_file($upload['filename']);
     }
 }
 ?>
@@ -178,8 +203,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               name="nik"
               class="form-control"
               inputmode="numeric"
-              maxlength="16"
+              maxlength="25"
               pattern="[0-9]{16}"
+              data-nik-input
               placeholder="Contoh: 6371011205920001"
               value="<?= e($form['nik']) ?>"
               required
@@ -224,6 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 id="tanggal_lahir"
                 name="tanggal_lahir"
                 class="form-control"
+                max="<?= e(date('Y-m-d')) ?>"
                 value="<?= e($form['tanggal_lahir']) ?>"
                 required
               >
@@ -327,7 +354,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </form>
 
         <div class="auth-switch-link">
-          Sudah terdaftar? <a href="user_login.php">Masuk menggunakan NIK</a>
+          Sudah terdaftar? <a href="user_login.php">Masuk menggunakan NIK &amp; Tanggal Lahir</a>
         </div>
 
         <div class="login-footer-note">

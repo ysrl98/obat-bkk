@@ -48,36 +48,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($form['keluhan'] === '') {
         $errors[] = 'Keluhan medis wajib diisi.';
+    } elseif (str_len_utf8($form['keluhan']) > 2000) {
+        $errors[] = 'Keluhan medis maksimal 2.000 karakter.';
+    }
+
+    if ($form['catatan_obat_user'] !== '' && str_len_utf8($form['catatan_obat_user']) > 255) {
+        $errors[] = 'Catatan obat yang dibutuhkan maksimal 255 karakter.';
     }
 
     if (empty($errors)) {
-        $kode = generate_kode('REQ');
         $ins = $pdo->prepare(
             'INSERT INTO pengajuan_obat
               (kode_pengajuan, user_id, tanggal_pengajuan, nama_peminta, kategori_pemohon, lokasi_pelayanan, keluhan, catatan_obat_user, jenis_identitas, nomor_identitas, ktp_file, ktp_original_name, ktp_mime, status)
              VALUES
               (:kode, :uid, :tgl, :nama, :kat, :lok, :keluhan, :catatan, :jenis, :nomor, :file, :ori, :mime, :status)'
         );
-        $ins->execute([
-            ':kode' => $kode,
-            ':uid' => $uid,
-            ':tgl' => date('Y-m-d'),
-            ':nama' => $profile['nama_lengkap'],
-            ':kat' => $profile['kategori_pemohon'] ?: 'Umum',
-            ':lok' => $form['lokasi_pelayanan'],
-            ':keluhan' => $form['keluhan'],
-            ':catatan' => $form['catatan_obat_user'] !== '' ? $form['catatan_obat_user'] : null,
-            ':jenis' => 'KTP',
-            ':nomor' => $profile['nomor_identitas'] ?: null,
-            ':file' => $profile['identitas_file'] ?? null,
-            ':ori' => $profile['identitas_original_name'] ?? null,
-            ':mime' => $profile['identitas_mime'] ?? null,
-            ':status' => 'menunggu',
-        ]);
 
-        set_flash('success', 'Pengajuan obat (' . $kode . ') berhasil dikirim dan menunggu verifikasi petugas.');
-        header('Location: user_dashboard.php');
-        exit;
+        $jenisIdentitasProfil = trim((string) ($profile['jenis_identitas'] ?? ''));
+        if ($jenisIdentitasProfil === '') {
+            $jenisIdentitasProfil = 'KTP';
+        }
+
+        $savedKode = null;
+        $lastEx = null;
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $kode = generate_kode('REQ');
+            try {
+                $ins->execute([
+                    ':kode' => $kode,
+                    ':uid' => $uid,
+                    ':tgl' => date('Y-m-d'),
+                    ':nama' => $profile['nama_lengkap'],
+                    ':kat' => $profile['kategori_pemohon'] ?: 'Umum',
+                    ':lok' => $form['lokasi_pelayanan'],
+                    ':keluhan' => $form['keluhan'],
+                    ':catatan' => $form['catatan_obat_user'] !== '' ? $form['catatan_obat_user'] : null,
+                    ':jenis' => $jenisIdentitasProfil,
+                    ':nomor' => $profile['nomor_identitas'] ?: null,
+                    ':file' => $profile['identitas_file'] ?? null,
+                    ':ori' => $profile['identitas_original_name'] ?? null,
+                    ':mime' => $profile['identitas_mime'] ?? null,
+                    ':status' => 'menunggu',
+                ]);
+                $savedKode = $kode;
+                break;
+            } catch (PDOException $ex) {
+                $lastEx = $ex;
+                if ((string) $ex->getCode() !== '23000') {
+                    break;
+                }
+            }
+        }
+
+        if ($savedKode !== null) {
+            set_flash('success', 'Pengajuan obat (' . $savedKode . ') berhasil dikirim dan menunggu verifikasi petugas.');
+            header('Location: user_dashboard.php');
+            exit;
+        }
+
+        if ($lastEx !== null) {
+            $errors[] = format_server_error('Gagal mengirim pengajuan obat. Silakan coba lagi.', $lastEx, 'BKK Pengajuan');
+        }
     }
 }
 
@@ -108,6 +139,14 @@ require_once __DIR__ . '/includes/user_header.php';
         <?php endif; ?>
       </div>
     </div>
+
+    <?php if (empty($profile['identitas_file'])): ?>
+      <div class="alert alert-info" role="alert">
+        <div>
+          <strong>Catatan SOP Identitas:</strong> Anda tetap dapat mengirim pengajuan obat meskipun foto KTP belum diunggah. Mohon <strong>bawa dan tunjukkan KTP fisik</strong> kepada petugas loket saat pengambilan obat (atau <a href="user_profil.php" style="font-weight: 700; text-decoration: underline;">unggah di Profil &amp; KTP</a>).
+        </div>
+      </div>
+    <?php endif; ?>
 
     <?php if (!empty($errors)): ?>
       <div class="alert alert-error" role="alert">

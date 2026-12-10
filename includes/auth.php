@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/helpers.php';
+
 if (!headers_sent()) {
     header('X-Frame-Options: SAMEORIGIN');
     header('X-Content-Type-Options: nosniff');
@@ -82,11 +85,62 @@ function has_role(array $roles): bool
 }
 
 /**
+ * Memvalidasi sesi aktif terhadap database agar penghapusan akun atau perubahan role
+ * langsung berlaku pada request berikutnya.
+ */
+function validate_active_session(): bool
+{
+    static $validated = false;
+    $curr = current_user();
+    if ($curr === null) {
+        return false;
+    }
+    if ($validated) {
+        return true;
+    }
+
+    try {
+        $pdo = get_db();
+        $stmt = $pdo->prepare('SELECT id, username, nama_lengkap, role, nomor_identitas FROM users WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => (int) ($curr['id'] ?? 0)]);
+        $row = $stmt->fetch();
+
+        if (!$row) {
+            logout_user();
+            return false;
+        }
+
+        $_SESSION['user'] = [
+            'id' => (int) $row['id'],
+            'username' => (string) $row['username'],
+            'nama_lengkap' => (string) $row['nama_lengkap'],
+            'role' => (string) $row['role'],
+            'nomor_identitas' => isset($row['nomor_identitas']) && $row['nomor_identitas'] !== '' ? (string) $row['nomor_identitas'] : null,
+        ];
+        $validated = true;
+        return true;
+    } catch (Throwable $t) {
+        error_log('[BKK Session Sync Error] ' . $t->getMessage());
+        return true;
+    }
+}
+
+/**
  * Mewajibkan login; mengarahkan ke halaman login sesuai konteks jika belum terautentikasi.
  */
 function require_login(string $loginPage = 'login.php'): void
 {
     if (!is_logged_in()) {
+        header('Location: ' . $loginPage);
+        exit;
+    }
+
+    if (!validate_active_session()) {
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+            session_regenerate_id(true);
+        }
+        set_flash('error', 'Sesi Anda telah berakhir karena akun tidak lagi aktif.');
         header('Location: ' . $loginPage);
         exit;
     }

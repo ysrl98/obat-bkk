@@ -79,9 +79,9 @@ $hasActive = ($statusCounts['menunggu'] > 0 || $statusCounts['disetujui'] > 0);
 <?php if (empty($userInfo['identitas_file'])): ?>
   <div class="alert alert-info" role="alert">
     <div>
-      <strong>Perhatian:</strong> Foto/scan KTP Anda belum terunggah.
-      <a href="user_profil.php" style="font-weight: 700; text-decoration: underline;">Unggah KTP di Profil &amp; KTP</a>
-      agar pengajuan obat dapat diproses petugas.
+      <strong>Informasi KTP:</strong> Foto/scan KTP Anda belum terunggah. Anda tetap dapat mengajukan permintaan obat dan <strong>menunjukkan KTP fisik di loket</strong> saat pengambilan, atau
+      <a href="user_profil.php" style="font-weight: 700; text-decoration: underline;">unggah KTP di Profil &amp; KTP</a>
+      agar verifikasi petugas lebih cepat.
     </div>
   </div>
 <?php endif; ?>

@@ -4,6 +4,8 @@ declare(strict_types=1);
 $pageTitle = 'Antrean Pengajuan Obat';
 $activeMenu = 'pengajuan_kelola';
 
+require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/config/helpers.php';
 require_once __DIR__ . '/includes/auth.php';
 require_role(['admin', 'petugas']);
 
@@ -43,8 +45,22 @@ if ($q !== '') {
 }
 
 $whereSql = $conditions ? ('WHERE ' . implode(' AND ', $conditions)) : '';
+
+$perPage = 15;
+$page = max(1, (int) ($_GET['page'] ?? 1));
+
+$countStmt = $pdo->prepare("SELECT COUNT(*) FROM pengajuan_obat {$whereSql}");
+$countStmt->execute($params);
+$totalRows = (int) $countStmt->fetchColumn();
+
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+if ($page > $totalPages) {
+    $page = $totalPages;
+}
+$offset = ($page - 1) * $perPage;
+
 $stmt = $pdo->prepare(
-    "SELECT * FROM pengajuan_obat {$whereSql} ORDER BY FIELD(status, 'menunggu', 'disetujui', 'selesai', 'ditolak'), id DESC"
+    "SELECT * FROM pengajuan_obat {$whereSql} ORDER BY FIELD(status, 'menunggu', 'disetujui', 'selesai', 'ditolak'), id DESC LIMIT {$perPage} OFFSET {$offset}"
 );
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
@@ -178,6 +194,39 @@ $rows = $stmt->fetchAll();
         </tbody>
       </table>
     </div>
+
+    <?php if ($totalPages > 1): ?>
+      <div class="pagination">
+        <div class="pagination-info">
+          Halaman <?= $page ?> dari <?= $totalPages ?> (Total <?= number_format($totalRows, 0, ',', '.') ?> pengajuan)
+        </div>
+        <div class="pagination-links">
+          <?php
+          $buildPageUrl = static function (int $p) use ($statusFilter, $q): string {
+              $qParams = array_filter([
+                  'status' => $statusFilter,
+                  'q' => $q,
+                  'page' => $p,
+              ], static fn ($v) => $v !== '');
+              return 'pengajuan_kelola.php?' . http_build_query($qParams);
+          };
+          ?>
+          <?php if ($page > 1): ?>
+            <a href="<?= e($buildPageUrl($page - 1)) ?>" class="page-link">&laquo; Sebelumnya</a>
+          <?php endif; ?>
+          <?php
+          $startPage = max(1, $page - 2);
+          $endPage = min($totalPages, $page + 2);
+          for ($p = $startPage; $p <= $endPage; $p++):
+          ?>
+            <a href="<?= e($buildPageUrl($p)) ?>" class="page-link <?= $p === $page ? 'active' : '' ?>"><?= $p ?></a>
+          <?php endfor; ?>
+          <?php if ($page < $totalPages): ?>
+            <a href="<?= e($buildPageUrl($page + 1)) ?>" class="page-link">Berikutnya &raquo;</a>
+          <?php endif; ?>
+        </div>
+      </div>
+    <?php endif; ?>
   <?php endif; ?>
 </section>
 

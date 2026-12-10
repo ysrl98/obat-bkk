@@ -45,10 +45,13 @@ $profileErrors = [];
 $passwordErrors = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = (string) ($_POST['action'] ?? '');
-    $token = $_POST['csrf_token'] ?? null;
+    if (is_post_size_exceeded()) {
+        $profileErrors[] = 'Ukuran file yang diunggah melebihi batas maksimum server. Silakan pilih file maksimal 5 MB.';
+    } else {
+        $action = (string) ($_POST['action'] ?? '');
+        $token = $_POST['csrf_token'] ?? null;
 
-    if (!verify_csrf($token)) {
+        if (!verify_csrf($token)) {
         $profileErrors[] = 'Token keamanan tidak valid. Silakan muat ulang halaman.';
     } elseif ($action === 'update_profile') {
         $form['nama_lengkap'] = trim((string) ($_POST['nama_lengkap'] ?? ''));
@@ -59,9 +62,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $form['nomor_identitas'] = trim((string) ($_POST['nomor_identitas'] ?? ''));
         $hapusFile = isset($_POST['hapus_identitas']) && $_POST['hapus_identitas'] === '1';
 
-        $namaLen = function_exists('mb_strlen') ? mb_strlen($form['nama_lengkap'], 'UTF-8') : strlen($form['nama_lengkap']);
+        $namaLen = str_len_utf8($form['nama_lengkap']);
         if ($form['nama_lengkap'] === '' || $namaLen < 3 || $namaLen > 100) {
             $profileErrors[] = 'Nama lengkap wajib diisi (3–100 karakter).';
+        }
+
+        if ($form['no_hp'] !== '' && str_len_utf8($form['no_hp']) > 30) {
+            $profileErrors[] = 'No. HP / WhatsApp maksimal 30 karakter.';
         }
 
         if (!in_array($form['kategori_pemohon'], $kategoriList, true)) {
@@ -73,6 +80,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             : $form['jenis_identitas'];
         if ($jenisFinal === '') {
             $profileErrors[] = 'Jenis identitas wajib dipilih atau diisi.';
+        } elseif (str_len_utf8($jenisFinal) > 50) {
+            $profileErrors[] = 'Jenis identitas maksimal 50 karakter.';
+        }
+
+        if ($form['nomor_identitas'] !== '' && str_len_utf8($form['nomor_identitas']) > 100) {
+            $profileErrors[] = 'Nomor identitas maksimal 100 karakter.';
         }
 
         $upload = ['ok' => true, 'error' => null, 'filename' => null, 'original_name' => null, 'mime' => null];
@@ -157,6 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: profil.php');
             exit;
         }
+    }
     }
 }
 

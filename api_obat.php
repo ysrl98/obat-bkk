@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/auth.php';
 
-if (!is_logged_in() || !is_staff()) {
+if (!is_logged_in() || !validate_active_session() || !is_staff()) {
     http_response_code(401);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([]);

@@ -4,6 +4,8 @@ declare(strict_types=1);
 $pageTitle = 'Backup Database ke Excel';
 $activeMenu = 'admin_backup';
 
+require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/config/helpers.php';
 require_once __DIR__ . '/includes/auth.php';
 require_role(['admin']);
 

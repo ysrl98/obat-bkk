@@ -19,6 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 logout_user();
 session_start();
+session_regenerate_id(true);
 set_flash('info', 'Anda telah keluar dari sistem.');
 header('Location: ' . $loginTarget);
 exit;

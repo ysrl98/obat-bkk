@@ -25,7 +25,94 @@ function mask_nik(?string $nik): string
     if ($len <= 8) {
         return str_repeat('*', $len);
     }
+    if ($len <= 10) {
+        return substr($clean, 0, 3) . str_repeat('*', $len - 6) . substr($clean, -3);
+    }
     return substr($clean, 0, 6) . str_repeat('*', $len - 10) . substr($clean, -4);
+}
+
+/**
+ * Menghitung panjang karakter string secara aman (UTF-8).
+ */
+function str_len_utf8(string $value): int
+{
+    return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
+}
+
+/**
+ * Mendeteksi apakah request POST melampaui batas post_max_size PHP
+ * sehingga $_POST dan $_FILES menjadi kosong.
+ */
+function is_post_size_exceeded(): bool
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        return false;
+    }
+    $contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+    return $contentLength > 0 && empty($_POST) && empty($_FILES);
+}
+
+/**
+ * Mencatat detail error server ke error_log dan mengembalikan pesan aman untuk pengguna.
+ * Di mode production, detail pesan SQL/exception disembunyikan.
+ */
+function format_server_error(string $publicMessage, Throwable $t, string $context = 'BKK'): string
+{
+    error_log("[{$context}] " . $t->getMessage());
+    if (defined('APP_ENV') && APP_ENV !== 'production') {
+        return $publicMessage . ' (' . $t->getMessage() . ')';
+    }
+    return $publicMessage;
+}
+
+/**
+ * Mencari ID akun user (role = 'user') berdasarkan nomor NIK 16 digit.
+ * Mengembalikan null bila identitas bukan NIK 16 digit atau pasien belum terdaftar (walk-in).
+ */
+function find_user_id_by_nik(PDO $pdo, string $jenisIdentitas, ?string $nomorIdentitas): ?int
+{
+    $raw = trim((string) ($nomorIdentitas ?? ''));
+    if ($raw === '') {
+        return null;
+    }
+    $digits = preg_replace('/\D/', '', $raw) ?? '';
+    if (!preg_match('/^\d{16}$/', $digits)) {
+        return null;
+    }
+    if (strcasecmp(trim($jenisIdentitas), 'KTP') !== 0 && $raw !== $digits) {
+        return null;
+    }
+
+    $stmt = $pdo->prepare("SELECT id FROM users WHERE role = 'user' AND nomor_identitas = :nik LIMIT 1");
+    $stmt->execute([':nik' => $digits]);
+    $foundId = $stmt->fetchColumn();
+
+    return $foundId !== false ? (int) $foundId : null;
+}
+
+/**
+ * Menautkan riwayat pengeluaran_obat lama (walk-in, user_id IS NULL) milik NIK yang baru mendaftar.
+ */
+function backfill_pengeluaran_user_by_nik(PDO $pdo, int $userId, string $nik): int
+{
+    $digits = preg_replace('/\D/', '', $nik) ?? '';
+    if ($userId <= 0 || !preg_match('/^\d{16}$/', $digits)) {
+        return 0;
+    }
+
+    $stmt = $pdo->prepare(
+        "UPDATE pengeluaran_obat
+         SET user_id = :uid
+         WHERE user_id IS NULL
+           AND (nomor_identitas = :nik1 OR REPLACE(REPLACE(TRIM(nomor_identitas), ' ', ''), '-', '') = :nik2)"
+    );
+    $stmt->execute([
+        ':uid' => $userId,
+        ':nik1' => $digits,
+        ':nik2' => $digits,
+    ]);
+
+    return $stmt->rowCount();
 }
 
 /**
@@ -228,13 +315,17 @@ function get_flash(): ?array
  */
 function detect_uploaded_mime(string $tmpPath, string $ext): ?string
 {
+    $finfoMime = null;
     if (function_exists('finfo_open')) {
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
         if ($finfo !== false) {
             $mime = finfo_file($finfo, $tmpPath);
             finfo_close($finfo);
             if (is_string($mime) && $mime !== '') {
-                return $mime;
+                $finfoMime = strtolower(trim($mime));
+                if (!in_array($finfoMime, ['application/octet-stream', 'application/x-empty', 'binary/octet-stream'], true)) {
+                    return $finfoMime;
+                }
             }
         }
     }
@@ -242,7 +333,7 @@ function detect_uploaded_mime(string $tmpPath, string $ext): ?string
     if (in_array($ext, ['jpg', 'jpeg', 'png'], true)) {
         $info = @getimagesize($tmpPath);
         if (is_array($info) && !empty($info['mime'])) {
-            return (string) $info['mime'];
+            return strtolower(trim((string) $info['mime']));
         }
     }
 
@@ -336,9 +427,12 @@ function handle_ktp_upload(array $file): array
     $mime = detect_uploaded_mime($tmpPath, $ext);
     $allowedMimes = [
         'image/jpeg',
+        'image/jpg',
         'image/pjpeg',
         'image/png',
+        'image/x-png',
         'application/pdf',
+        'application/x-pdf',
     ];
     if ($mime === null || !in_array($mime, $allowedMimes, true)) {
         return [
@@ -350,8 +444,12 @@ function handle_ktp_upload(array $file): array
         ];
     }
 
-    if ($mime === 'image/pjpeg') {
+    if ($mime === 'image/pjpeg' || $mime === 'image/jpg') {
         $mime = 'image/jpeg';
+    } elseif ($mime === 'image/x-png') {
+        $mime = 'image/png';
+    } elseif ($mime === 'application/x-pdf') {
+        $mime = 'application/pdf';
     }
 
     if (!is_dir(KTP_UPLOAD_DIR)) {
@@ -428,7 +526,7 @@ function delete_ktp_file_if_unused(PDO $pdo, ?string $filename): void
  */
 function generate_kode(string $prefix): string
 {
-    return strtoupper($prefix) . '-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(2)));
+    return strtoupper($prefix) . '-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
 }
 
 /**
@@ -563,7 +661,7 @@ function build_riwayat_filters(array $query): array
     $params = [];
 
     if ($q !== '') {
-        $conditions[] = '(nama_peminta LIKE :q1 OR nama_obat LIKE :q2 OR keluhan LIKE :q3 OR nama_pemberi LIKE :q4 OR nomor_identitas LIKE :q5 OR jenis_identitas LIKE :q6)';
+        $conditions[] = '(kode_kunjungan LIKE :q7 OR nama_peminta LIKE :q1 OR nama_obat LIKE :q2 OR keluhan LIKE :q3 OR nama_pemberi LIKE :q4 OR nomor_identitas LIKE :q5 OR jenis_identitas LIKE :q6)';
         $likeVal = '%' . $q . '%';
         $params[':q1'] = $likeVal;
         $params[':q2'] = $likeVal;
@@ -571,6 +669,7 @@ function build_riwayat_filters(array $query): array
         $params[':q4'] = $likeVal;
         $params[':q5'] = $likeVal;
         $params[':q6'] = $likeVal;
+        $params[':q7'] = $likeVal;
     }
 
     if ($tanggalMulai !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalMulai)) {

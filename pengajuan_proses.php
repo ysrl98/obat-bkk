@@ -65,6 +65,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Token keamanan tidak valid.';
     } elseif (!in_array($row['status'], ['menunggu', 'disetujui'], true)) {
         $errors[] = 'Pengajuan ini sudah berstatus "' . $row['status'] . '" dan tidak dapat diproses ulang.';
+    } elseif ($catatanPetugas !== '' && str_len_utf8($catatanPetugas) > 2000) {
+        $errors[] = 'Catatan petugas maksimal 2.000 karakter.';
     } elseif ($action === 'tolak') {
         if ($catatanPetugas === '') {
             $errors[] = 'Harap tuliskan alasan penolakan pada kolom Catatan Petugas.';
@@ -114,16 +116,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($nm === '') {
                 $errors[] = 'Baris obat #' . ($i + 1) . ': Nama Obat wajib diisi.';
+            } elseif (str_len_utf8($nm) > 150) {
+                $errors[] = 'Baris obat #' . ($i + 1) . ': Nama Obat maksimal 150 karakter.';
             }
-            $jmlInt = filter_var($jmlRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $jmlInt = filter_var($jmlRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]);
             if ($jmlInt === false) {
-                $errors[] = 'Baris obat #' . ($i + 1) . ': Jumlah Obat harus bilangan bulat minimal 1.';
+                $errors[] = 'Baris obat #' . ($i + 1) . ': Jumlah Obat harus bilangan bulat antara 1 sampai 100.000.';
             }
             $satFinal = $sat === '__LAINNYA__' ? $satCustom : $sat;
             if ($satFinal === '') {
                 $errors[] = 'Baris obat #' . ($i + 1) . ': Satuan Obat wajib diisi.';
+            } elseif (str_len_utf8($satFinal) > 50) {
+                $errors[] = 'Baris obat #' . ($i + 1) . ': Satuan Obat maksimal 50 karakter.';
             }
-            if ($nm !== '' && $jmlInt !== false && $satFinal !== '') {
+            if ($nm !== '' && str_len_utf8($nm) <= 150 && $jmlInt !== false && $satFinal !== '' && str_len_utf8($satFinal) <= 50) {
                 $validatedObat[] = [
                     'nama_obat' => $nm,
                     'jumlah_obat' => (int) $jmlInt,
@@ -163,9 +169,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
-            // Aksi 'serahkan': catat seluruh obat ke pengeluaran_obat dan tandai selesai
+            // Aksi 'serahkan': catat seluruh obat ke pengeluaran_obat dan tandai selesai (dengan penguncian FOR UPDATE)
             try {
                 $pdo->beginTransaction();
+
+                $lockStmt = $pdo->prepare('SELECT status FROM pengajuan_obat WHERE id = :id FOR UPDATE');
+                $lockStmt->execute([':id' => $id]);
+                $lockedStatus = (string) $lockStmt->fetchColumn();
+                if (!in_array($lockedStatus, ['menunggu', 'disetujui'], true)) {
+                    $pdo->rollBack();
+                    set_flash('info', 'Pengajuan ' . $row['kode_pengajuan'] . ' sudah diproses sebelumnya.');
+                    header('Location: pengajuan_kelola.php');
+                    exit;
+                }
 
                 $kodeKunjungan = generate_kode('BKK');
                 $insOut = $pdo->prepare(
@@ -226,7 +242,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                $errors[] = 'Gagal memproses penyerahan obat: ' . $t->getMessage();
+                $errors[] = format_server_error('Gagal memproses penyerahan obat. Silakan coba lagi.', $t, 'BKK Pengajuan Serahkan');
             }
         }
     }
@@ -346,7 +362,7 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
                 <div>
                   <label class="form-label" style="font-size: 0.8rem;">Jumlah <span class="required-star">*</span></label>
-                  <input type="number" name="jumlah_obat[]" class="form-control" min="1" step="1" value="<?= e((string) ($ob['jumlah_obat'] ?? '')) ?>" placeholder="10">
+                  <input type="number" name="jumlah_obat[]" class="form-control" min="1" max="100000" step="1" value="<?= e((string) ($ob['jumlah_obat'] ?? '')) ?>" placeholder="10">
                 </div>
                 <div>
                   <label class="form-label" style="font-size: 0.8rem;">Satuan <span class="required-star">*</span></label>
@@ -372,13 +388,13 @@ require_once __DIR__ . '/includes/header.php';
         </div>
 
         <div class="form-actions" style="justify-content: space-between;">
-          <button type="submit" name="action" value="tolak" class="btn btn-danger" formnovalidate>Tolak Pengajuan</button>
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
             <?php if ($row['status'] === 'menunggu'): ?>
               <button type="submit" name="action" value="setujui" class="btn btn-navy">Setujui (Siap Diambil)</button>
             <?php endif; ?>
             <button type="submit" name="action" value="serahkan" class="btn btn-primary">Serahkan Obat &amp; Catat Pengeluaran</button>
           </div>
+          <button type="submit" name="action" value="tolak" class="btn btn-danger" style="order: -1;" formnovalidate onclick="return confirm('Yakin ingin menolak pengajuan ini?');">Tolak Pengajuan</button>
         </div>
       </form>
     <?php else: ?>

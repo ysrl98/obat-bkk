@@ -4,6 +4,8 @@ declare(strict_types=1);
 $pageTitle = 'Riwayat & Laporan Pengeluaran Obat';
 $activeMenu = 'riwayat';
 
+require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/config/helpers.php';
 require_once __DIR__ . '/includes/auth.php';
 require_role(['admin', 'petugas']);
 
@@ -130,7 +132,7 @@ $exportSuffix = $exportQuery !== '' ? ('?' . $exportQuery) : '';
             id="q"
             name="q"
             class="form-control"
-            placeholder="Cari nama, obat, keluhan, no. identitas..."
+            placeholder="Cari kode kunjungan, nama, obat, keluhan, no. identitas..."
             value="<?= e($filters['q']) ?>"
           >
         </div>
@@ -234,10 +236,12 @@ $exportSuffix = $exportQuery !== '' ? ('?' . $exportQuery) : '';
             $nomorId = (string) ($row['nomor_identitas'] ?? '');
             $kategoriPemohon = (string) ($row['kategori_pemohon'] ?? 'Umum');
             $lokasiPelayanan = (string) ($row['lokasi_pelayanan'] ?? 'Kantor Induk BKK Banjarmasin');
+            $kodeKunj = !empty($row['kode_kunjungan']) ? (string) $row['kode_kunjungan'] : ('TRX-' . str_pad((string) $row['id'], 5, '0', STR_PAD_LEFT));
             ?>
             <tr>
               <td><?= $no++ ?></td>
               <td style="white-space: nowrap;">
+                <div style="font-size: 0.78rem; font-weight: 700; color: #0D3B66;"><?= e($kodeKunj) ?></div>
                 <div><?= e($tanggalIndo) ?></div>
                 <div style="font-size: 0.78rem; color: #64748B;"><?= e($lokasiPelayanan) ?></div>
               </td>
@@ -283,6 +287,7 @@ $exportSuffix = $exportQuery !== '' ? ('?' . $exportQuery) : '';
                     class="btn btn-outline btn-sm"
                     data-detail-modal
                     data-id="<?= e((string) $row['id']) ?>"
+                    data-kode="<?= e($kodeKunj) ?>"
                     data-tanggal="<?= e($tanggalIndo) ?>"
                     data-nama="<?= e($row['nama_peminta']) ?>"
                     data-kategori="<?= e($kategoriPemohon) ?>"

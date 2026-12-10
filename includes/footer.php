@@ -33,6 +33,9 @@ declare(strict_types=1);
     </div>
     <div class="modal-body">
       <div class="detail-list">
+        <div class="detail-label">Kode Kunjungan</div>
+        <div class="detail-val" id="detailKode" style="font-weight: 700;">-</div>
+
         <div class="detail-label">Hari, Tanggal, Tahun</div>
         <div class="detail-val" id="detailTanggal">-</div>
 
