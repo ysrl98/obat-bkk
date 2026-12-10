@@ -54,7 +54,11 @@ function get_db(): PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
-        $pdo->exec("SET time_zone = '+08:00'");
+        try {
+            $pdo->exec("SET time_zone = '+08:00'");
+        } catch (PDOException $tzEx) {
+            error_log('[BKK DB Timezone] ' . $tzEx->getMessage());
+        }
     } catch (PDOException $ex) {
         error_log('[BKK DB Error] ' . $ex->getMessage());
         http_response_code(503);

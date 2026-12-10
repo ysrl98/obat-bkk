@@ -71,25 +71,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($catatanPetugas === '') {
             $errors[] = 'Harap tuliskan alasan penolakan pada kolom Catatan Petugas.';
         } else {
-            $upd = $pdo->prepare(
-                'UPDATE pengajuan_obat SET
-                  status = :st,
-                  catatan_petugas = :cat,
-                  diproses_oleh = :uid,
-                  nama_petugas = :nama,
-                  diproses_at = NOW()
-                 WHERE id = :id'
-            );
-            $upd->execute([
-                ':st' => 'ditolak',
-                ':cat' => $catatanPetugas,
-                ':uid' => $user['id'] ?? null,
-                ':nama' => $user['nama_lengkap'] ?? '',
-                ':id' => $id,
-            ]);
-            set_flash('info', 'Pengajuan ' . $row['kode_pengajuan'] . ' telah ditolak.');
-            header('Location: pengajuan_kelola.php');
-            exit;
+            try {
+                $upd = $pdo->prepare(
+                    'UPDATE pengajuan_obat SET
+                      status = :st,
+                      catatan_petugas = :cat,
+                      diproses_oleh = :uid,
+                      nama_petugas = :nama,
+                      diproses_at = NOW()
+                     WHERE id = :id'
+                );
+                $upd->execute([
+                    ':st' => 'ditolak',
+                    ':cat' => $catatanPetugas,
+                    ':uid' => $user['id'] ?? null,
+                    ':nama' => $user['nama_lengkap'] ?? '',
+                    ':id' => $id,
+                ]);
+                set_flash('info', 'Pengajuan ' . $row['kode_pengajuan'] . ' telah ditolak.');
+                header('Location: pengajuan_kelola.php');
+                exit;
+            } catch (Throwable $t) {
+                $errors[] = format_server_error('Gagal menolak pengajuan. Silakan coba lagi.', $t, 'BKK Pengajuan Tolak');
+            }
         }
     } elseif (in_array($action, ['setujui', 'serahkan'], true)) {
         $namaObatArr = $_POST['nama_obat'] ?? [];
@@ -146,31 +150,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $jsonObat = json_encode($validatedObat, JSON_UNESCAPED_UNICODE);
 
             if ($action === 'setujui') {
-                $upd = $pdo->prepare(
-                    'UPDATE pengajuan_obat SET
-                      status = :st,
-                      obat_disetujui_json = :obat,
-                      catatan_petugas = :cat,
-                      diproses_oleh = :uid,
-                      nama_petugas = :nama,
-                      diproses_at = NOW()
-                     WHERE id = :id'
-                );
-                $upd->execute([
-                    ':st' => 'disetujui',
-                    ':obat' => $jsonObat,
-                    ':cat' => $catatanPetugas !== '' ? $catatanPetugas : null,
-                    ':uid' => $user['id'] ?? null,
-                    ':nama' => $user['nama_lengkap'] ?? '',
-                    ':id' => $id,
-                ]);
-                set_flash('success', 'Pengajuan ' . $row['kode_pengajuan'] . ' disetujui dan siap diambil pemohon.');
-                header('Location: pengajuan_kelola.php');
-                exit;
-            }
-
-            // Aksi 'serahkan': catat seluruh obat ke pengeluaran_obat dan tandai selesai (dengan penguncian FOR UPDATE)
-            try {
+                try {
+                    $upd = $pdo->prepare(
+                        'UPDATE pengajuan_obat SET
+                          status = :st,
+                          obat_disetujui_json = :obat,
+                          catatan_petugas = :cat,
+                          diproses_oleh = :uid,
+                          nama_petugas = :nama,
+                          diproses_at = NOW()
+                         WHERE id = :id'
+                    );
+                    $upd->execute([
+                        ':st' => 'disetujui',
+                        ':obat' => $jsonObat,
+                        ':cat' => $catatanPetugas !== '' ? $catatanPetugas : null,
+                        ':uid' => $user['id'] ?? null,
+                        ':nama' => $user['nama_lengkap'] ?? '',
+                        ':id' => $id,
+                    ]);
+                    set_flash('success', 'Pengajuan ' . $row['kode_pengajuan'] . ' disetujui dan siap diambil pemohon.');
+                    header('Location: pengajuan_kelola.php');
+                    exit;
+                } catch (Throwable $t) {
+                    $errors[] = format_server_error('Gagal menyetujui pengajuan. Silakan coba lagi.', $t, 'BKK Pengajuan Setujui');
+                }
+            } else {
+                // Aksi 'serahkan': catat seluruh obat ke pengeluaran_obat dan tandai selesai (dengan penguncian FOR UPDATE)
+                try {
                 $pdo->beginTransaction();
 
                 $lockStmt = $pdo->prepare('SELECT status FROM pengajuan_obat WHERE id = :id FOR UPDATE');
@@ -243,6 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->rollBack();
                 }
                 $errors[] = format_server_error('Gagal memproses penyerahan obat. Silakan coba lagi.', $t, 'BKK Pengajuan Serahkan');
+                }
             }
         }
     }
